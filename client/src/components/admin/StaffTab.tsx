@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { KeyRound, Loader2, Pencil, Plus, ShieldCheck, UserCheck, UserX } from "lucide-react";
+import { KeyRound, Loader2, Pencil, Plus, ShieldAlert, ShieldCheck, Smartphone, UserCheck, UserX } from "lucide-react";
 import { Modal } from "../Modal";
 import { toast } from "../Toasts";
 import { api } from "../../lib/api";
@@ -43,6 +43,17 @@ export function StaffTab() {
     }
   }
 
+  async function resetMfa(u: StaffUser) {
+    if (!confirm(t("staff.mfaResetConfirm", { name: u.name }))) return;
+    try {
+      await api(`/admin/users/${u.id}/mfa/reset`, { method: "POST", body: "{}" });
+      toast.success(t("staff.mfaResetDone", { name: u.name }));
+      load();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  }
+
   if (!users) {
     return (
       <div className="flex justify-center py-24">
@@ -76,7 +87,7 @@ export function StaffTab() {
                   {u.name}
                   {u.id === me?.id && <span className="ml-1.5 text-xs font-normal text-slate-400">{t("staff.you")}</span>}
                 </div>
-                <UserMeta user={u} />
+                <UserMeta user={u} isSelf={u.id === me?.id} onMfaReset={(x) => void resetMfa(x)} />
                 <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
                   <span className={`rounded-full px-2.5 py-1 font-semibold ${roleStyle[u.role]}`}>{t(`roles.${u.role}`)}</span>
                   <span className={`flex items-center gap-1 ${u.isActive ? "text-emerald-700" : "text-slate-500"}`}>
@@ -136,7 +147,7 @@ export function StaffTab() {
                 <td className="px-4 py-3 font-medium">
                   {u.name}
                   {u.id === me?.id && <span className="ml-2 text-xs font-normal text-slate-400">{t("staff.you")}</span>}
-                  <UserMeta user={u} />
+                  <UserMeta user={u} isSelf={u.id === me?.id} onMfaReset={(x) => void resetMfa(x)} />
                 </td>
                 <td className="px-4 py-3">
                   <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${roleStyle[u.role]}`}>{t(`roles.${u.role}`)}</span>
@@ -246,13 +257,34 @@ function PinChoice({ mode, onMode, pin, onPin }: { mode: "auto" | "manual"; onMo
 }
 
 /** Identifiant de connexion et dernière connexion (jamais le PIN, qui n'est pas lisible). */
-function UserMeta({ user }: { user: StaffUser }) {
+function UserMeta({ user, isSelf, onMfaReset }: { user: StaffUser; isSelf: boolean; onMfaReset: (u: StaffUser) => void }) {
   const { t } = useTranslation();
+  const showMfa = user.role === "ADMIN" || Boolean(user.totpEnabledAt);
   return (
     <div className="mt-0.5 text-xs font-normal text-slate-500">
       <span className="font-mono">@{user.username}</span>
       {" · "}
       {user.lastLoginAt ? t("staff.lastLogin", { date: formatDateTime(user.lastLoginAt) }) : t("staff.neverLoggedIn")}
+      {showMfa && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-2">
+          <span
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${
+              user.totpEnabledAt ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"
+            }`}
+          >
+            <Smartphone size={12} /> {user.totpEnabledAt ? t("staff.mfaOn") : t("staff.mfaPending")}
+          </span>
+          {user.totpEnabledAt && !isSelf && (
+            <button
+              type="button"
+              onClick={() => onMfaReset(user)}
+              className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2 font-semibold text-red-700 hover:bg-red-50"
+            >
+              <ShieldAlert size={12} /> {t("staff.mfaReset")}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

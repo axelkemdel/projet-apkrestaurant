@@ -13,9 +13,11 @@ function required(name: string): string {
  * serveur de restaurant), remplacé par un secret aléatoire éphémère — sûr, mais les
  * sessions ne survivent pas à un redémarrage tant qu'un vrai secret n'est pas configuré.
  */
+const isStrongSecret = (value: string) => value.length >= 32 && !/changez-moi|change-me|remplacer/i.test(value);
+
 function resolveJwtSecret(): string {
   const value = required("JWT_SECRET");
-  if (value.length >= 32 && !/changez-moi|change-me/i.test(value)) return value;
+  if (isStrongSecret(value)) return value;
   const hint = "Générez-en un : node -e \"console.log(require('crypto').randomBytes(48).toString('hex'))\"";
   if (process.env.NODE_ENV === "production") {
     throw new Error(`JWT_SECRET doit être une valeur aléatoire d'au moins 32 caractères. ${hint}`);
@@ -24,6 +26,28 @@ function resolveJwtSecret(): string {
   return randomBytes(48).toString("hex");
 }
 const jwtSecret = resolveJwtSecret();
+
+/**
+ * Clé de chiffrement des secrets TOTP (double authentification des gérants) en base.
+ * TOTP_ENCRYPTION_KEY si définie (recommandé : JWT_SECRET peut alors être changé sans
+ * effet sur la double authentification), sinon JWT_SECRET. Elle doit rester STABLE :
+ * si elle change, les gérants doivent réactiver leur double authentification
+ * (npm run totp:reset -w server). Hors production avec un JWT_SECRET d'exemple
+ * (remplacé à chaque démarrage par un secret aléatoire), une clé de développement fixe
+ * est utilisée pour que l'activation survive aux redémarrages.
+ */
+function resolveTotpKeyMaterial(): string {
+  const dedicated = process.env.TOTP_ENCRYPTION_KEY;
+  if (dedicated) {
+    if (isStrongSecret(dedicated)) return dedicated;
+    throw new Error("TOTP_ENCRYPTION_KEY doit être une valeur aléatoire d'au moins 32 caractères.");
+  }
+  const configured = process.env.JWT_SECRET ?? "";
+  if (isStrongSecret(configured)) return configured;
+  console.warn("⚠ Double authentification : clé de chiffrement de développement (définissez JWT_SECRET ou TOTP_ENCRYPTION_KEY).");
+  return "restoapp-dev-only-totp-key-not-for-production";
+}
+const totpKeyMaterial = resolveTotpKeyMaterial();
 
 const corsOrigin = (process.env.CORS_ORIGIN ?? "http://localhost:5173")
   .split(",")
@@ -79,6 +103,7 @@ export const env = {
   isProduction,
   port: Number(process.env.PORT ?? 4000),
   jwtSecret,
+  totpKeyMaterial,
   corsOrigin,
   codespaceOrigin,
   /** Cookie « Secure » (HTTPS). Ne désactiver qu'en test sur réseau local sans TLS. */

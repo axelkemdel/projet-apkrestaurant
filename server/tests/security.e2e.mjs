@@ -16,12 +16,13 @@ import { fileURLToPath } from "node:url";
 import jwt from "jsonwebtoken";
 import { PrismaClient } from "@prisma/client";
 import "dotenv/config";
+import { finishLogin } from "./lib/mfa.mjs";
 
 const FIXTURE = fileURLToPath(new URL("./fixture-dish.png", import.meta.url));
 const API = "http://localhost:4000/api";
 async function loginRaw(n, pin, extra = {}) {
   const r = await fetch(`${API}/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: n.toLowerCase(), pin, ...extra }) });
-  return { r, body: await r.json().catch(() => ({})), cookie: r.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ") };
+  return finishLogin({ r, body: await r.json().catch(() => ({})) }, n, pin);
 }
 async function login(n, pin) { const { cookie } = await loginRaw(n, pin); if (!cookie) throw new Error("login failed " + n); return cookie; }
 async function call(cookie, path, body, method, headers = {}) {
@@ -35,7 +36,7 @@ let failures = 0;
 const ok = (c, m) => { if (!c) failures++; console.log(c ? "✔" : "✘", m); };
 const L = await loginRaw("Admin", "0000");
 const sc = L.r.headers.getSetCookie();
-ok(sc.length === 2 && sc.every((c) => /HttpOnly/i.test(c) && /SameSite=Strict/i.test(c) && /Secure/i.test(c)), "cookies (accès + rafraîchissement) HttpOnly+SameSite=Strict+Secure");
+ok(["restoapp_at=", "restoapp_rt="].every((n) => sc.some((c) => c.startsWith(n))) && sc.every((c) => /HttpOnly/i.test(c) && /SameSite=Strict/i.test(c) && /Secure/i.test(c)), "cookies (accès + rafraîchissement) HttpOnly+SameSite=Strict+Secure");
 ok(!("token" in L.body), "aucun jeton dans le corps JSON");
 const A = L.cookie;
 const staff = await call(A, "/admin/users");

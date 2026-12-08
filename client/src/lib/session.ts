@@ -53,12 +53,40 @@ export async function restoreSession() {
 }
 
 /** Connexion par identifiant + code PIN ; les jetons sont posés en cookies HttpOnly par le serveur. */
-export async function loginWithCredentials(username: string, pin: string) {
-  const { user } = await api<{ user: User }>("/auth/login", { method: "POST", body: JSON.stringify({ username, pin }) });
+export type MfaStage = "verify" | "enroll";
+export type LoginOutcome = { user: User } | { mfa: MfaStage };
+
+/**
+ * Connexion par identifiant + code PIN ; les jetons sont posés en cookies HttpOnly par le serveur.
+ * Gérant hors appareil de confiance : aucune session encore, le serveur demande le second
+ * facteur ({ mfa: "verify" }) ou son activation ({ mfa: "enroll" }).
+ */
+export async function loginWithCredentials(username: string, pin: string): Promise<LoginOutcome> {
+  const r = await api<{ user?: User; mfa?: MfaStage }>("/auth/login", { method: "POST", body: JSON.stringify({ username, pin }) });
+  if (r.mfa) return { mfa: r.mfa };
+  completeLogin(r.user!);
+  return { user: r.user! };
+}
+
+/** Session ouverte côté serveur : état local, temps réel. */
+export function completeLogin(user: User) {
   lastActivity = Date.now();
   useAuth.getState().setSession(user);
   connectSocket();
-  return user;
+}
+
+/** Double authentification — activation : secret à scanner (QR) ou saisir. */
+export const mfaStartEnrollment = () => api<{ secret: string; otpauthUrl: string }>("/auth/mfa/enroll/start", { method: "POST", body: "{}" });
+
+/** Activation confirmée par un premier code : la session est ouverte côté serveur, codes de secours à afficher avant d'entrer. */
+export const mfaConfirmEnrollment = (code: string) =>
+  api<{ user: User; recoveryCodes: string[] }>("/auth/mfa/enroll/confirm", { method: "POST", body: JSON.stringify({ code }) });
+
+/** Code de l'application ou code de secours : session ouverte. */
+export async function mfaVerify(code: string) {
+  const r = await api<{ user: User; recoveryCodesLeft?: number }>("/auth/mfa/verify", { method: "POST", body: JSON.stringify({ code }) });
+  completeLogin(r.user);
+  return r;
 }
 
 /** Verrouille l'écran : session serveur révoquée, socket coupé, saisie du PIN requise pour reprendre. */

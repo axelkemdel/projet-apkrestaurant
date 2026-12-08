@@ -35,6 +35,38 @@ enum OrderStatus {
 // Session d'un appareil : porte le jeton de rafraîchissement (cookie HttpOnly limité à
 // /api/auth). Seule son empreinte SHA-256 est stockée ; il change à chaque
 // rafraîchissement (rotation) et la réutilisation d'un ancien jeton révoque la session.
+// Codes de secours de la double authentification : usage unique, seule l'empreinte est gardée
+model RecoveryCode {
+  id        String    @id @default(cuid())
+  userId    String
+  codeHash  String
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// Appareil de confiance (12 h) : le code TOTP n'y est redemandé qu'à expiration.
+// Invalidé si la version de session du compte change (PIN réinitialisé, rôle, désactivation)
+// et supprimé quand la double authentification est réinitialisée.
+model TrustedDevice {
+  id             String   @id @default(cuid())
+  userId         String
+  tokenHash      String
+  sessionVersion Int
+  expiresAt      DateTime
+  createdAt      DateTime @default(now())
+  ipAddress      String?
+  userAgent      String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
 model AuthSession {
   id            String    @id @default(cuid())
   userId        String
@@ -100,7 +132,18 @@ model User {
   lastLoginAt    DateTime?
   createdAt      DateTime @default(now())
 
-  sessions AuthSession[]
+  // Double authentification (TOTP, Google Authenticator), obligatoire pour les gérants.
+  // Secrets chiffrés (AES-256-GCM, voir src/lib/totp.ts), jamais renvoyés par l'API.
+  totpSecret        String?
+  // Secret proposé pendant l'activation, en attente du premier code valide
+  totpPendingSecret String?
+  totpEnabledAt     DateTime?
+  // Dernier pas de temps (30 s) accepté : un même code ne peut pas servir deux fois
+  totpLastStep      Int?
+
+  sessions       AuthSession[]
+  recoveryCodes  RecoveryCode[]
+  trustedDevices TrustedDevice[]
 
   orders    Order[]
   payments  Payment[]
@@ -319,6 +362,10 @@ enum AuditAction {
   MENU_ITEM_UPDATED
   MENU_CATEGORY_CHANGED
   TABLE_CHANGED
+  MFA_ENROLLED
+  MFA_FAILED
+  MFA_RECOVERY_USED
+  MFA_RESET
 }
 
 // Journal anti-fraude, en AJOUT SEUL : un trigger PostgreSQL refuse UPDATE et DELETE

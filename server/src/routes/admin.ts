@@ -15,7 +15,7 @@ import {
   updateCategory,
   updateMenuItem,
 } from "../services/adminMenu.js";
-import { createUser, createUserSchema, listUsers, resetPin, updateUser, updateUserSchema } from "../services/adminUsers.js";
+import { createUser, createUserSchema, listUsers, resetPin, resetUserMfa, updateUser, updateUserSchema } from "../services/adminUsers.js";
 import { validateBody } from "../middleware/validateZod.js";
 import { createTable, deleteTable, listAdminTables, listReviews, regenerateQr, updateTable } from "../services/adminTables.js";
 import { broadcastMenuUpdated, broadcastTable, disconnectTableCustomers, disconnectSession, disconnectUser } from "../realtime.js";
@@ -127,6 +127,13 @@ adminRouter.put("/users/:id/pin", async (req, res) => {
   if (revoked) disconnectUser(user.id);
   revokedSessionIds.forEach(disconnectSession);
   res.json({ user, pin });
+});
+
+/** Réinitialise la double authentification d'un autre gérant (téléphone perdu) : nouvelle activation à sa prochaine connexion. */
+adminRouter.post("/users/:id/mfa/reset", async (req, res) => {
+  const user = await resetUserMfa(id(req.params.id), actorOf(req));
+  disconnectUser(user.id);
+  res.json(user);
 });
 
 // --- Plan de salle & QR codes -----------------------------------------------

@@ -11,12 +11,13 @@
  * salle du gérant (CRUD, régénération du QR code + déconnexion, journal d'audit).
  */
 import { io } from "socket.io-client";
+import { finishLogin } from "./lib/mfa.mjs";
 
 const BASE = "http://localhost:4000";
 const API = `${BASE}/api`;
 async function login(n, pin) {
   const r = await fetch(`${API}/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: n.toLowerCase(), pin }) });
-  const cookie = r.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+  const { cookie } = await finishLogin({ r, body: await r.json().catch(() => ({})) }, n, pin);
   if (!cookie) throw new Error("login failed " + n);
   return cookie;
 }

@@ -16,6 +16,7 @@ import { io } from "socket.io-client";
 import jwt from "jsonwebtoken";
 import { PrismaClient } from "@prisma/client";
 import "dotenv/config";
+import { finishLogin } from "./lib/mfa.mjs";
 
 const BASE = "http://localhost:4000";
 const API = `${BASE}/api`;
@@ -29,7 +30,9 @@ async function loginRaw(username, pin, extra = {}, device) {
   const headers = { "content-type": "application/json", ...(device && { "x-forwarded-for": device }) };
   const r = await fetch(`${API}/auth/login`, { method: "POST", headers, body: JSON.stringify({ username, pin, ...extra }) });
   const ms = performance.now() - t0;
-  return { r, ms, body: await r.json().catch(() => ({})), cookie: cookiesOf(r), raw: r.headers.getSetCookie() };
+  // Gérant : second facteur complété automatiquement (voir lib/mfa.mjs)
+  const done = await finishLogin({ r, body: await r.json().catch(() => ({})) }, username, pin, headers);
+  return { ...done, ms };
 }
 async function login(username, pin) {
   const { cookie, r } = await loginRaw(username, pin);

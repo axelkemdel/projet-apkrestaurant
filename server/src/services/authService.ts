@@ -26,7 +26,17 @@ export const usernameSchema = z
   .regex(/^[a-z0-9._-]{3,32}$/, "validation.usernameFormat");
 
 export type LoginResult =
-  | { ok: true; user: { id: string; name: string; username: string; role: "ADMIN" | "SERVEUR" | "CUISINE" | "CAISSE"; sessionVersion: number } }
+  | {
+      ok: true;
+      user: {
+        id: string;
+        name: string;
+        username: string;
+        role: "ADMIN" | "SERVEUR" | "CUISINE" | "CAISSE";
+        sessionVersion: number;
+        totpEnabledAt: Date | null;
+      };
+    }
   | { ok: false; userId: string | null; reason: "UNKNOWN_USER" | "BAD_PIN" | "INACTIVE" };
 
 /**

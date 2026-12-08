@@ -17,6 +17,14 @@ const fr = {
   // Message unique pour tout échec de connexion : ne révèle jamais si l'identifiant existe
   "auth.invalidCredentials": "Identifiants invalides",
   "auth.tooManyAttempts": "Trop de tentatives : réessayez dans 5 minutes",
+  // Double authentification des gérants
+  "mfa.challengeExpired": "Délai dépassé : saisissez de nouveau votre identifiant et votre PIN",
+  "mfa.invalidCode": "Code incorrect ou déjà utilisé",
+  "mfa.alreadyEnabled": "La double authentification est déjà activée pour ce compte",
+  "mfa.enrollmentNotStarted": "Activation non démarrée : recommencez la connexion",
+  "mfa.keyChanged": "Double authentification indisponible (clé du serveur modifiée) : contactez l'administrateur technique",
+  "mfa.cannotResetSelf": "Vous ne pouvez pas réinitialiser votre propre double authentification",
+  "mfa.notAdmin": "La double authentification ne concerne que les gérants",
   // HTTP générique
   "http.originNotAllowed": "Origine non autorisée",
   "http.invalidId": "Identifiant invalide",
@@ -109,6 +117,14 @@ const en: Record<MessageKey, string> = {
   "auth.forbiddenRole": "Access denied for this role",
   "auth.invalidCredentials": "Invalid credentials",
   "auth.tooManyAttempts": "Too many attempts: please try again in 5 minutes",
+  // Manager two-factor authentication
+  "mfa.challengeExpired": "Time limit exceeded: enter your username and PIN again",
+  "mfa.invalidCode": "Incorrect or already used code",
+  "mfa.alreadyEnabled": "Two-factor authentication is already enabled for this account",
+  "mfa.enrollmentNotStarted": "Setup not started: please sign in again",
+  "mfa.keyChanged": "Two-factor authentication unavailable (server key changed): contact your technical administrator",
+  "mfa.cannotResetSelf": "You cannot reset your own two-factor authentication",
+  "mfa.notAdmin": "Two-factor authentication only applies to managers",
   "http.originNotAllowed": "Origin not allowed",
   "http.invalidId": "Invalid identifier",
   "http.invalidData": "Invalid data",

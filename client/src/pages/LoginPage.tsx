@@ -5,7 +5,9 @@ import { useTranslation } from "react-i18next";
 import { LanguageSwitcher } from "../components/LanguageSwitcher";
 import { PIN_MAX_LENGTH, PIN_MIN_LENGTH, PinPad } from "../components/PinPad";
 import { ApiError } from "../lib/api";
-import { loginWithCredentials } from "../lib/session";
+import { loginWithCredentials, type MfaStage } from "../lib/session";
+import { MfaPanel } from "../components/MfaPanel";
+import { useAuth } from "../store/auth";
 
 const SHUFFLE_PREF = "restoapp-keypad-shuffle";
 /** Ancienne liste d'identifiants récents (retirée) : effacée des appareils qui l'avaient gardée. */
@@ -45,13 +47,18 @@ export function LoginPage() {
   const [shuffle, setShuffle] = useState(readShufflePref);
   const [shuffleKey, setShuffleKey] = useState(0);
   const [shake, setShake] = useState(0);
+  // Gérant : PIN correct, second facteur (code de l'application) demandé ou à activer
+  const [mfa, setMfa] = useState<MfaStage | null>(null);
   const usernameRef = useRef<HTMLInputElement>(null);
   // Garde synchrone : Entrée sur le bouton déclenche aussi l'écouteur clavier du pavé
   const submitting = useRef(false);
   const pinAreaRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    usernameRef.current?.focus();
+    // Reprise d'un écran verrouillé : le PIN vient d'être validé, seul le code manque
+    const pending = useAuth.getState().takePendingMfa();
+    if (pending) setMfa(pending);
+    else usernameRef.current?.focus();
     try {
       localStorage.removeItem(LEGACY_RECENT_KEY);
     } catch {
@@ -99,7 +106,11 @@ export function LoginPage() {
     setError(null);
     setFieldErrors({});
     try {
-      await loginWithCredentials(name, pin);
+      const outcome = await loginWithCredentials(name, pin);
+      if ("mfa" in outcome) {
+        setPin("");
+        setMfa(outcome.mfa);
+      }
     } catch (e) {
       // Erreur de l'API : message déjà traduit par le serveur ; sinon réseau injoignable
       setError(e instanceof ApiError ? e.message : t("login.network"));
@@ -158,8 +169,21 @@ export function LoginPage() {
           key={shake}
           animate={shake ? { x: [0, -10, 10, -6, 6, 0] } : undefined}
           transition={{ duration: 0.35 }}
-          className="w-full max-w-md overflow-hidden rounded-3xl border border-white/10 bg-slate-900/75 shadow-2xl shadow-black/50 ring-1 ring-orange-500/10 backdrop-blur-xl md:landscape:max-w-4xl"
+          className={`w-full overflow-hidden rounded-3xl border border-white/10 bg-slate-900/75 shadow-2xl shadow-black/50 ring-1 ring-orange-500/10 backdrop-blur-xl ${
+            mfa === "verify" ? "max-w-md" : "max-w-md md:landscape:max-w-4xl"
+          }`}
         >
+          {mfa ? (
+            <MfaPanel
+              stage={mfa}
+              onCancel={() => {
+                setMfa(null);
+                setPin("");
+                setShuffleKey((k) => k + 1);
+              }}
+            />
+          ) : (
+          <>
           <form
             noValidate
             autoComplete="off"
@@ -318,6 +342,8 @@ export function LoginPage() {
 
           {/* En portrait, les mentions passent sous le pavé */}
           <div className="border-t border-white/10 px-6 py-4 sm:px-8 md:landscape:hidden">{notes}</div>
+          </>
+          )}
         </motion.div>
       </main>
     </div>
