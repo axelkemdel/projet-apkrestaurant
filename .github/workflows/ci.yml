@@ -1,0 +1,39 @@
+# Vérification de base à chaque push et demande d'extraction : le code serveur et
+# l'interface compilent (types TypeScript + build de production).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Dépendances
+        run: npm ci
+
+      - name: Client Prisma
+        run: npx prisma generate
+        working-directory: server
+
+      - name: Types serveur
+        run: npm run typecheck -w server
+
+      - name: Types interface
+        run: npm run typecheck -w client
+
+      - name: Build de production
+        run: npm run build
