@@ -114,6 +114,8 @@ export interface Order {
   createdAt: string;
   startedAt: string | null;
   readyAt: string | null;
+  servedAt?: string | null;
+  paidAt?: string | null;
   table: { id: string; number: number; zone: string } | null;
   /** null : commande passée par le client (QR code) */
   server: { id: string; name: string } | null;

@@ -270,6 +270,12 @@ export const fr = {
     tapItemsPaid: "Touchez les articles réglés par ce client",
     waitingKitchen: "En attente cuisine",
   },
+  errors: {
+    title: "Un problème d'affichage est survenu",
+    text: "L'adresse ouverte est peut-être incorrecte, ou l'application vient d'être mise à jour. Rechargez la page ; si le problème persiste, revenez à l'accueil.",
+    reload: "Recharger",
+    home: "Retour à l'accueil",
+  },
   common: {
     qrGuest: "Client (QR)",
     all: "Tout",
@@ -553,6 +559,19 @@ export const fr = {
     verifyHint: "Ouvrez Google Authenticator et saisissez le code à 6 chiffres affiché pour Appresto.",
     verifyTitle: "Code de vérification",
     verifying: "Vérification…",
+  },
+  notify: {
+    cancelled: "{{where}} — bon #{{number}} annulé",
+    disable: "Couper le son et la vibration",
+    enable: "Activer le son et la vibration",
+    off: "Son coupé",
+    on: "Son activé",
+    portalCancelled: "Bon #{{number}} annulé : demandez à votre serveur",
+    portalPreparing: "Bon #{{number}} : la cuisine s'en occupe",
+    portalReady: "Bon #{{number}} prêt : il arrive à votre table",
+    portalServed: "Bon #{{number}} servi : bon appétit !",
+    servedToBill: "{{where}} servie (bon #{{number}}) : addition à préparer",
+    takeawayReady: "{{where}} — bon #{{number}} prêt : à remettre et encaisser",
   },
   pin: {
     digits: "{{count}} chiffres saisis",

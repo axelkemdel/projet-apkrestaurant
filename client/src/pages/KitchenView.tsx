@@ -8,7 +8,9 @@ import { orderLang, useLang } from "../lib/localize";
 import { TicketCard } from "../components/kitchen/TicketCard";
 import { api } from "../lib/api";
 import { emitWithAck, getSocket } from "../lib/socket";
-import { playNewOrderChime, unlockAudio } from "../lib/sound";
+import { unlockAudio, useAudioReady } from "../lib/sound";
+import { signal, useNotifyPrefs } from "../lib/notify";
+import { useOrderNotifications } from "../lib/useOrderNotifications";
 import { useNow } from "../lib/useNow";
 import type { Order, OrderStatus, Station } from "../types";
 
@@ -46,7 +48,12 @@ export function KitchenView() {
   const now = useNow(1000);
   const [orders, setOrders] = useState<Order[]>([]);
   const [station, setStation] = useState<StationFilter>(readStation);
-  const [soundOn, setSoundOn] = useState(false);
+  // Son actif : activé sur cet appareil ET débloqué par un geste (écran mural rarement touché)
+  const notifyEnabled = useNotifyPrefs((s) => s.enabled);
+  const setNotifyEnabled = useNotifyPrefs((s) => s.setEnabled);
+  const audioReady = useAudioReady((s) => s.ready);
+  const soundOn = notifyEnabled && audioReady;
+  useOrderNotifications("kitchen");
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [fresh, setFresh] = useState<Set<string>>(new Set());
   const [flash, setFlash] = useState<Order | null>(null);
@@ -87,7 +94,7 @@ export function KitchenView() {
       );
       setFlash(order);
       setTimeout(() => setFlash((f) => (f?.id === order.id ? null : f)), 2200);
-      playNewOrderChime();
+      signal("newOrder");
     };
 
     const onUpdate = (order: Order) => {
@@ -144,10 +151,8 @@ export function KitchenView() {
   }
 
   async function toggleSound() {
-    if (soundOn) return setSoundOn(false);
-    const ok = await unlockAudio();
-    setSoundOn(ok);
-    if (ok) playNewOrderChime();
+    if (soundOn) return setNotifyEnabled(false);
+    if (await unlockAudio()) setNotifyEnabled(true); // son d'essai joué à l'activation
   }
 
   return (

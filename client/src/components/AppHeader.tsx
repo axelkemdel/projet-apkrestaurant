@@ -7,6 +7,7 @@ import { autoLogoutApplies, lockSession, logout } from "../lib/session";
 import { LogoutConfirmationModal } from "./LogoutConfirmationModal";
 import { useTranslation } from "react-i18next";
 import { LanguageSwitcher } from "./LanguageSwitcher";
+import { NotifyToggle } from "./NotifyToggle";
 
 export function AppHeader({
   title,
@@ -90,6 +91,7 @@ export function AppHeader({
         </span>
       )}
       <LanguageSwitcher dark={dark} />
+      <NotifyToggle tone={dark ? "dark" : "light"} />
       {user && autoLogoutApplies(user.role) && (
         <button
           onClick={() => void lockSession()}
