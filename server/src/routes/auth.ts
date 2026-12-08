@@ -72,7 +72,7 @@ authRouter.post("/login", limiters.perIp, limiters.perAccount, limiters.perAccou
   const input = req.body as { username: string; pin: string };
   const result = await verifyCredentials(input);
   if (!result.ok) {
-    void auditEvent(req, "LOGIN_FAILED", { username: input.username.trim().toLowerCase().slice(0, 32), reason: result.reason, userAgent: userAgentOf(req) ?? null }, result.userId);
+    void auditEvent(req, "LOGIN_FAILED", { username: input.username.replace(/[\u0000-\u001f\u007f]/g, "").trim().toLowerCase().slice(0, 32), reason: result.reason, userAgent: userAgentOf(req) ?? null }, result.userId);
     await padResponse();
     throw new HttpError(401, "auth.invalidCredentials");
   }

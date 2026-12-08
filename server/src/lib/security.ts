@@ -123,3 +123,24 @@ export function validateIdParams(router: Router, ...names: string[]) {
     });
   }
 }
+
+// ---------------------------------------------------------------------------
+// Octets nuls
+// ---------------------------------------------------------------------------
+
+/** Vrai si une chaîne (ou une clé) de la valeur contient \u0000, à n'importe quelle profondeur. */
+export function containsNullByte(value: unknown, depth = 0): boolean {
+  if (depth > 20) return true; // structure anormalement profonde : refusée aussi
+  if (typeof value === "string") return value.includes("\u0000");
+  if (Array.isArray(value)) return value.some((v) => containsNullByte(v, depth + 1));
+  if (value && typeof value === "object") {
+    return Object.entries(value).some(([k, v]) => k.includes("\u0000") || containsNullByte(v, depth + 1));
+  }
+  return false;
+}
+
+/** Corps JSON et paramètres de requête : refus 400 d'un octet nul. Les fichiers multipart ne sont pas concernés. */
+export const rejectNullBytes: RequestHandler = (req, _res, next) => {
+  if (containsNullByte(req.body) || containsNullByte(req.query)) return next(new HttpError(400, "http.invalidData"));
+  next();
+};

@@ -16,6 +16,7 @@ import { UPLOADS_DIR } from "./lib/uploads.js";
 import { applySecurity } from "./lib/security.js";
 import { langOf, translate } from "./lib/i18n.js";
 import { serveClient } from "./lib/clientApp.js";
+import { rejectNullBytes } from "./lib/security.js";
 
 const app = express();
 // helmet, CORS sans joker, cookies, limitation de débit, contrôle d'origine (anti-CSRF)
@@ -25,7 +26,17 @@ applySecurity(app);
 // Le filtre par défaut de `compression` exclut déjà les contenus déjà compressés
 // (images JPEG/PNG/WebP servies sous /uploads), donc rien à exclure explicitement ici.
 app.use(compression({ threshold: "1kb" }));
+// Adresses anormalement longues (sondes automatiques, tentatives d'injection) : refusées
+// avant tout routage. Aucune adresse légitime de l'application n'approche cette taille.
+const MAX_URL_LENGTH = 2048;
+app.use((req, res, next) => {
+  if (req.originalUrl.length <= MAX_URL_LENGTH) return next();
+  res.status(414).json({ code: "http.uriTooLong", error: translate(langOf(req), "http.uriTooLong") });
+});
 app.use(express.json({ limit: "100kb" }));
+// Octet nul (\u0000) dans un texte : PostgreSQL le refuse (erreur 500 sinon) et il sert surtout
+// à tromper les contrôles de chaînes. Refusé d'emblée dans le corps JSON et les paramètres.
+app.use(rejectNullBytes);
 
 app.get("/api/health", (_req, res) => {
   res.json({ ok: true });
@@ -54,7 +65,8 @@ app.use(
 );
 // Interface compilée (production, application Android) : même origine que l'API
 serveClient(app);
-app.use("/api", (req, res) => {
+// Route inconnue (API, image absente, méthode non prévue) : 404 en JSON, sans page d'erreur Express
+app.use((req, res) => {
   res.status(404).json({ code: "http.notFound", error: translate(langOf(req), "http.notFound") });
 });
 app.use(errorHandler);

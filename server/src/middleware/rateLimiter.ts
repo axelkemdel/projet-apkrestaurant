@@ -25,7 +25,9 @@ export const apiLimiter: RequestHandler = rateLimit({
 const LOGIN_WINDOW_MS = 5 * 60_000;
 
 /** Identifiant tel que saisi, normalisé : la clé existe que le compte existe ou non (aucune fuite). */
-export const loginKey = (username: unknown) => `login:${String(username ?? "").trim().toLowerCase().slice(0, 64)}`;
+export const loginKey = (username: unknown) =>
+  // eslint-disable-next-line no-control-regex
+  `login:${String(username ?? "").replace(/[\u0000-\u001f\u007f]/g, "").trim().toLowerCase().slice(0, 64)}`;
 
 /**
  * Deux compteurs d'échecs sur 5 minutes (les connexions réussies ne comptent pas) :
