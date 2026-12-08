@@ -6,13 +6,27 @@ import i18n from "../../i18n";
 const ASPECT = 4 / 3;
 const OUTPUT_W = 800;
 const OUTPUT_H = 600;
+// Vignette affichée dans les grilles (carte serveur, liste du gérant) : les cartes y font
+// ~96 à 140 px de large, donc 240×180 (2× pour les écrans Retina/tablette) suffit largement
+// et évite de transférer l'image 800×600 pour un si petit espace.
+const THUMB_W = 240;
+const THUMB_H = 180;
 
 /**
  * Recadrage 4:3 d'une photo de plat : glisser pour cadrer, curseur pour zoomer.
  * L'image est réencodée (WebP, sinon JPEG) en 800×600 côté navigateur : fichier
  * plus léger pour les tablettes, et métadonnées EXIF (GPS, appareil) supprimées.
+ * Une vignette 240×180 est produite dans la foulée, à partir du même cadrage.
  */
-export function ImageCropper({ file, onCancel, onDone }: { file: File; onCancel: () => void; onDone: (cropped: File) => void }) {
+export function ImageCropper({
+  file,
+  onCancel,
+  onDone,
+}: {
+  file: File;
+  onCancel: () => void;
+  onDone: (cropped: File, thumbnail: File) => void;
+}) {
   const { t } = useTranslation();
   const frameRef = useRef<HTMLDivElement>(null);
   const [img, setImg] = useState<HTMLImageElement | null>(null);
@@ -78,21 +92,32 @@ export function ImageCropper({ file, onCancel, onDone }: { file: File; onCancel:
     setPos(clamp({ x: d.x + e.clientX - d.px, y: d.y + e.clientY - d.py }));
   }
 
+  /** Dessine le cadrage courant dans un canevas aux dimensions données et l'encode. */
+  async function render(width: number, height: number, preferWebp: boolean): Promise<Blob | null> {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d")!;
+    ctx.drawImage(img!, -pos.x / scale, -pos.y / scale, frameW / scale, frameH / scale, 0, 0, width, height);
+    const toBlob = (type: string) => new Promise<Blob | null>((r) => canvas.toBlob(r, type, 0.85));
+    if (!preferWebp) return toBlob("image/jpeg");
+    const blob = await toBlob("image/webp");
+    return blob && blob.type === "image/webp" ? blob : toBlob("image/jpeg");
+  }
+
   async function apply() {
     if (!img) return;
     setBusy(true);
-    const canvas = document.createElement("canvas");
-    canvas.width = OUTPUT_W;
-    canvas.height = OUTPUT_H;
-    const ctx = canvas.getContext("2d")!;
-    ctx.drawImage(img, -pos.x / scale, -pos.y / scale, frameW / scale, frameH / scale, 0, 0, OUTPUT_W, OUTPUT_H);
-    const toBlob = (type: string) => new Promise<Blob | null>((r) => canvas.toBlob(r, type, 0.85));
-    // WebP si le navigateur sait l'encoder, sinon JPEG
-    let blob = await toBlob("image/webp");
-    if (!blob || blob.type !== "image/webp") blob = await toBlob("image/jpeg");
+    const main = await render(OUTPUT_W, OUTPUT_H, true);
+    if (!main) {
+      setBusy(false);
+      return setError(t("crop.unsupported"));
+    }
+    // Vignette dans le même format que l'image principale (même convention de nom côté serveur)
+    const thumb = (await render(THUMB_W, THUMB_H, main.type === "image/webp")) ?? main;
     setBusy(false);
-    if (!blob) return setError(t("crop.unsupported"));
-    onDone(new File([blob], blob.type === "image/webp" ? "plat.webp" : "plat.jpg", { type: blob.type }));
+    const ext = main.type === "image/webp" ? "webp" : "jpg";
+    onDone(new File([main], `plat.${ext}`, { type: main.type }), new File([thumb], `plat-thumb.${ext}`, { type: thumb.type }));
   }
 
   return (

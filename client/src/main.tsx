@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import "./i18n";
 import { App } from "./App";
+import { reportWebVitals } from "./lib/vitals";
 import "./index.css";
 
 createRoot(document.getElementById("root")!).render(
@@ -12,3 +13,5 @@ createRoot(document.getElementById("root")!).render(
     </BrowserRouter>
   </StrictMode>,
 );
+
+reportWebVitals();

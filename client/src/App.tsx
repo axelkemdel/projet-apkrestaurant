@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from "react";
+import { lazy, Suspense, useCallback, useEffect } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import { AUTO_LOGOUT, autoLogoutApplies, logout, restoreSession } from "./lib/session";
@@ -11,15 +11,21 @@ import { useAuth } from "./store/auth";
 import { LoginPage } from "./pages/LoginPage";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { HOME_BY_ROLE, ROUTE_ROLES } from "./lib/roles";
-import { ServerView } from "./pages/ServerView";
-import { KitchenView } from "./pages/KitchenView";
-import { CashierView } from "./pages/CashierView";
-import { AdminView } from "./pages/AdminView";
-import { CustomerTableDashboard } from "./pages/CustomerTableDashboard";
 import { toast, Toaster } from "./components/Toasts";
 import { ServerNotConfigured } from "./components/ServerNotConfigured";
 import { applyOrientation, initNative, isBundledWithoutServer, redirectingToServer } from "./lib/native";
+import { AppShellSkeleton } from "./components/Skeleton";
 
+// Chaque vue de rôle est un bundle séparé : une tablette cuisine ne télécharge jamais
+// le code du tableau de bord gérant (Recharts, Framer Motion…), et un client qui scanne
+// le QR code ne télécharge aucun écran du personnel.
+const ServerView = lazy(() => import("./pages/ServerView").then((m) => ({ default: m.ServerView })));
+const KitchenView = lazy(() => import("./pages/KitchenView").then((m) => ({ default: m.KitchenView })));
+const CashierView = lazy(() => import("./pages/CashierView").then((m) => ({ default: m.CashierView })));
+const AdminView = lazy(() => import("./pages/AdminView").then((m) => ({ default: m.AdminView })));
+const CustomerTableDashboard = lazy(() =>
+  import("./pages/CustomerTableDashboard").then((m) => ({ default: m.CustomerTableDashboard })),
+);
 
 export function App() {
   const user = useAuth((s) => s.user);
@@ -49,66 +55,66 @@ export function App() {
   if (isGuest) {
     return (
       <>
-        <Routes>
-          <Route path="/qr/:token" element={<CustomerTableDashboard />} />
-        </Routes>
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
+            <Route path="/qr/:token" element={<CustomerTableDashboard />} />
+          </Routes>
+        </Suspense>
         <Toaster />
       </>
     );
   }
 
   if (status === "checking") {
-    return (
-      <div className="flex h-full items-center justify-center bg-slate-950">
-        <Loader2 className="animate-spin text-slate-500" />
-      </div>
-    );
+    return <AppShellSkeleton />;
   }
 
   return (
     <>
-      <Routes>
-        <Route path="/login" element={user ? <Navigate to={HOME_BY_ROLE[user.role]} replace /> : <LoginPage />} />
-        {/* Écrans par rôle (RBAC) — l'API revérifie chaque appel */}
-        <Route
-          path="/pos/tables"
-          element={
-            <ProtectedRoute roles={ROUTE_ROLES.pos}>
-              <ServerView />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/kds/kitchen"
-          element={
-            <ProtectedRoute roles={ROUTE_ROLES.kds}>
-              <KitchenView />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/cashier/checkout"
-          element={
-            <ProtectedRoute roles={ROUTE_ROLES.cashier}>
-              <CashierView />
-            </ProtectedRoute>
-          }
-        />
-        <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
-        <Route
-          path="/admin/:section"
-          element={
-            <ProtectedRoute roles={ROUTE_ROLES.admin}>
-              <AdminView />
-            </ProtectedRoute>
-          }
-        />
-        {/* Anciennes adresses (favoris des tablettes) */}
-        <Route path="/serveur" element={<Navigate to="/pos/tables" replace />} />
-        <Route path="/cuisine" element={<Navigate to="/kds/kitchen" replace />} />
-        <Route path="/caisse" element={<Navigate to="/cashier/checkout" replace />} />
-        <Route path="*" element={<Navigate to={user ? HOME_BY_ROLE[user.role] : "/login"} replace />} />
-      </Routes>
+      <Suspense fallback={<RouteFallback />}>
+        <Routes>
+          <Route path="/login" element={user ? <Navigate to={HOME_BY_ROLE[user.role]} replace /> : <LoginPage />} />
+          {/* Écrans par rôle (RBAC) — l'API revérifie chaque appel */}
+          <Route
+            path="/pos/tables"
+            element={
+              <ProtectedRoute roles={ROUTE_ROLES.pos}>
+                <ServerView />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/kds/kitchen"
+            element={
+              <ProtectedRoute roles={ROUTE_ROLES.kds}>
+                <KitchenView />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/cashier/checkout"
+            element={
+              <ProtectedRoute roles={ROUTE_ROLES.cashier}>
+                <CashierView />
+              </ProtectedRoute>
+            }
+          />
+          <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
+          <Route
+            path="/admin/:section"
+            element={
+              <ProtectedRoute roles={ROUTE_ROLES.admin}>
+                <AdminView />
+              </ProtectedRoute>
+            }
+          />
+          {/* Anciennes adresses (favoris des tablettes) */}
+          <Route path="/serveur" element={<Navigate to="/pos/tables" replace />} />
+          <Route path="/cuisine" element={<Navigate to="/kds/kitchen" replace />} />
+          <Route path="/caisse" element={<Navigate to="/cashier/checkout" replace />} />
+          <Route path="*" element={<Navigate to={user ? HOME_BY_ROLE[user.role] : "/login"} replace />} />
+        </Routes>
+      </Suspense>
       <IdleLock />
       <AutoLogoutGuard />
       <Toaster />
@@ -154,4 +160,9 @@ function AutoLogoutGuard() {
       onLogout={() => void endSession("manual")}
     />
   );
+}
+
+/** Affiché le temps du téléchargement du bundle de la vue (changement de rôle, rechargement à froid). */
+function RouteFallback() {
+  return <AppShellSkeleton />;
 }

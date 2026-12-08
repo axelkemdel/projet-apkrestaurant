@@ -420,3 +420,31 @@ Avec une adresse précise : `CAP_SERVER_URL=http://192.168.1.10:4000 npm run apk
 - Icônes et écrans de démarrage : générés depuis `client/public/assets/logoresto.png` par `python3 client/scripts/generate_android_assets.py` (Pillow) ; à relancer après un changement de logo.
 - Pour publier : générer un APK / AAB **signé** (Android Studio → Build → Generate Signed Bundle / APK) avec une clé conservée hors du dépôt.
 
+
+## Tests en conditions dégradées (coup de feu)
+
+`npm run test:perf` ouvre plusieurs tablettes à la fois (une par rôle : serveur,
+cuisine, caisse, gérant) dans un vrai navigateur (Chromium via Playwright), avec
+un CPU bridé (×4, tablette d'entrée de gamme) et un réseau dégradé (profil
+« Wi-Fi de restaurant saturé » par défaut, ou `--profile=slow3g` pour le
+préréglage « Slow 3G » des DevTools Chrome). Il vérifie le temps jusqu'à l'écran
+utile après connexion par code PIN, l'absence d'erreurs console, et relève les
+Core Web Vitals (LCP / INP / CLS) que l'application remonte déjà elle-même dans
+sa console (`client/src/lib/vitals.ts`).
+
+```bash
+npm install                  # première fois : ajoute Playwright et son Chromium
+npx playwright install chromium
+npm run db:seed -w server    # base de démo fraîche
+npm run dev                  # API sur :4000, front sur :5173
+npm run test:perf            # --tablets=2, --profile=slow3g… (voir l'en-tête du script)
+```
+
+Pour un contrôle manuel plus poussé (profilage image par image, comparaison
+avant/après un changement) : DevTools Chrome → onglet **Network** → Throttling
+→ « Slow 3G » (ou un profil personnalisé proche du Wi-Fi du restaurant pendant
+le service) ; onglet **Performance** → icône engrenage → CPU : « 4x
+slowdown » ; puis enregistrer un passage réel (connexion, prise de commande,
+encaissement) avec plusieurs onglets de rôles différents ouverts en parallèle,
+pour reproduire la charge partagée d'un vrai service plutôt que de juger un
+poste de développement rapide et seul sur le réseau.

@@ -19,6 +19,10 @@
     "db:deploy": "npm run db:deploy -w server",
     "pins:reset": "npm run pins:reset -w server --",
     "keystore:create": "bash client/scripts/create-keystore.sh",
-    "apk:release": "npm run cap:release -w client"
+    "apk:release": "npm run cap:release -w client",
+    "test:perf": "node server/tests/perf-throttle.e2e.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
   }
 }

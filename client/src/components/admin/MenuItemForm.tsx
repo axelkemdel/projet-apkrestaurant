@@ -47,6 +47,7 @@ export function MenuItemForm({
   const [extras, setExtras] = useState<Extra[]>([]);
   const [imageMode, setImageMode] = useState<"upload" | "url">("upload");
   const [file, setFile] = useState<File | null>(null);
+  const [thumbnail, setThumbnail] = useState<File | null>(null);
   /** Photo d'origine choisie, en cours de recadrage. */
   const [original, setOriginal] = useState<File | null>(null);
   const [cropping, setCropping] = useState(false);
@@ -71,6 +72,7 @@ export function MenuItemForm({
     setImageMode(external ? "url" : "upload");
     setImageUrl(external ? item!.imageUrl! : "");
     setFile(null);
+    setThumbnail(null);
     setOriginal(null);
     setCropping(false);
     setRemoveImage(false);
@@ -111,8 +113,10 @@ export function MenuItemForm({
     fd.set("isAvailable", String(isAvailable));
     fd.set("options", JSON.stringify({ cooking: clean(cooking), sides: clean(sides), extras: clean(extras) }));
     if (removeImage) fd.set("removeImage", "true");
-    else if (imageMode === "upload" && file) fd.set("image", file);
-    else if (imageMode === "url") fd.set("imageUrl", imageUrl.trim());
+    else if (imageMode === "upload" && file) {
+      fd.set("image", file);
+      if (thumbnail) fd.set("thumbnail", thumbnail);
+    } else if (imageMode === "url") fd.set("imageUrl", imageUrl.trim());
 
     setSaving(true);
     setError(null);
@@ -165,8 +169,9 @@ export function MenuItemForm({
           <ImageCropper
             file={original}
             onCancel={() => setCropping(false)}
-            onDone={(cropped) => {
+            onDone={(cropped, thumb) => {
               setFile(cropped);
+              setThumbnail(thumb);
               setCropping(false);
             }}
           />
@@ -241,6 +246,7 @@ export function MenuItemForm({
                     onClick={() => {
                       setRemoveImage(true);
                       setFile(null);
+                      setThumbnail(null);
                       setImageUrl("");
                     }}
                     className="min-h-10 text-xs font-medium text-red-600"

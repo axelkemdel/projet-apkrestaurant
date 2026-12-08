@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { ChefHat, Eye, EyeOff, ImageOff, Loader2, Martini, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { ChefHat, Eye, EyeOff, ImageOff, Martini, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Modal } from "../Modal";
+import { MenuTabSkeleton } from "../Skeleton";
 import { toast } from "../Toasts";
 import { Switch } from "./Switch";
 import { MenuItemForm } from "./MenuItemForm";
 import { api } from "../../lib/api";
 import { getSocket } from "../../lib/socket";
 import { formatPrice } from "../../lib/format";
+import { dishThumbnailUrl, onDishImageError } from "../../lib/image";
 import type { AdminCategory, AdminMenuItem, Lang, Station } from "../../types";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -121,11 +123,7 @@ export function MenuTab() {
   }, [categories, query, filter]);
 
   if (!categories) {
-    return (
-      <div className="flex justify-center py-24">
-        <Loader2 className="animate-spin text-slate-400" />
-      </div>
-    );
+    return <MenuTabSkeleton />;
   }
 
   return (
@@ -203,7 +201,17 @@ export function MenuTab() {
                   className={`flex flex-wrap items-center gap-x-3 px-3 py-2 sm:flex-nowrap sm:px-4 ${item.isArchived ? "bg-slate-50" : ""}`}
                 >
                   <div className={`flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-slate-100 ${item.isArchived ? "opacity-40" : ""}`}>
-                    {item.imageUrl ? <img src={item.imageUrl} alt="" className="h-full w-full object-cover" loading="lazy" /> : <ImageOff size={18} className="text-slate-300" />}
+                    {item.imageUrl ? (
+                      <img
+                        src={dishThumbnailUrl(item.imageUrl)}
+                        alt=""
+                        className="h-full w-full object-cover"
+                        loading="lazy"
+                        onError={onDishImageError(item.imageUrl)}
+                      />
+                    ) : (
+                      <ImageOff size={18} className="text-slate-300" />
+                    )}
                   </div>
                   <div className={`min-w-0 flex-1 ${item.isArchived ? "opacity-50" : ""}`}>
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
