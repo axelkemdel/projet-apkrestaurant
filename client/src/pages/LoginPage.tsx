@@ -8,8 +8,8 @@ import { ApiError } from "../lib/api";
 import { loginWithCredentials } from "../lib/session";
 
 const SHUFFLE_PREF = "restoapp-keypad-shuffle";
-const RECENT_KEY = "restoapp-recent-usernames";
-const RECENT_MAX = 4;
+/** Ancienne liste d'identifiants récents (retirée) : effacée des appareils qui l'avaient gardée. */
+const LEGACY_RECENT_KEY = "restoapp-recent-usernames";
 const USERNAME_MIN_LENGTH = 3;
 
 function readShufflePref(): boolean {
@@ -20,34 +20,12 @@ function readShufflePref(): boolean {
   }
 }
 
-/**
- * Identifiants déjà utilisés avec succès sur CET appareil (jamais une liste venue du
- * serveur) : un serveur qui reprend la même tablette se reconnecte en un toucher + PIN.
- */
-function readRecent(): string[] {
-  try {
-    const list: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
-    return Array.isArray(list) ? list.filter((u): u is string => typeof u === "string").slice(0, RECENT_MAX) : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeRecent(list: string[]) {
-  try {
-    if (list.length) localStorage.setItem(RECENT_KEY, JSON.stringify(list));
-    else localStorage.removeItem(RECENT_KEY);
-  } catch {
-    /* liste non mémorisée (navigation privée…) */
-  }
-}
-
 type FieldErrors = { username?: string; pin?: string };
 
 /**
  * Connexion « Zero-Trust ».
- *  - Aucune liste de comptes venue du serveur : l'employé saisit son identifiant (ou touche
- *    l'un des identifiants déjà utilisés sur cet appareil) puis son code PIN ;
+ *  - aucune liste de comptes, ni venue du serveur ni gardée sur l'appareil : l'employé
+ *    saisit son identifiant puis son code PIN ;
  *  - pavé numérique mélangé par défaut (nouvelle disposition après chaque échec) ;
  *  - message d'erreur unique renvoyé par le serveur (« Identifiants invalides »), qui
  *    ne révèle jamais si l'identifiant existe ; blocage après trop d'essais ;
@@ -67,16 +45,18 @@ export function LoginPage() {
   const [shuffle, setShuffle] = useState(readShufflePref);
   const [shuffleKey, setShuffleKey] = useState(0);
   const [shake, setShake] = useState(0);
-  const [recent, setRecent] = useState(readRecent);
   const usernameRef = useRef<HTMLInputElement>(null);
   // Garde synchrone : Entrée sur le bouton déclenche aussi l'écouteur clavier du pavé
   const submitting = useRef(false);
   const pinAreaRef = useRef<HTMLDivElement>(null);
 
-  // Identifiant mémorisé : on va droit au code PIN ; sinon le curseur attend l'identifiant
   useEffect(() => {
-    if (recent.length === 0) usernameRef.current?.focus();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    usernameRef.current?.focus();
+    try {
+      localStorage.removeItem(LEGACY_RECENT_KEY);
+    } catch {
+      /* stockage indisponible : rien à effacer */
+    }
   }, []);
 
   const usernameOk = username.trim().length >= USERNAME_MIN_LENGTH;
@@ -101,18 +81,6 @@ export function LoginPage() {
     pinAreaRef.current?.focus({ preventScroll: true });
   }
 
-  function pickRecent(name: string) {
-    changeUsername(name);
-    setPin("");
-    goToPin();
-  }
-
-  function forgetRecent() {
-    writeRecent([]);
-    setRecent([]);
-    usernameRef.current?.focus();
-  }
-
   async function submit() {
     if (submitting.current) return;
     // Champs incomplets : on dit précisément quoi corriger au lieu d'un bouton muet
@@ -132,7 +100,6 @@ export function LoginPage() {
     setFieldErrors({});
     try {
       await loginWithCredentials(name, pin);
-      writeRecent([name, ...recent.filter((u) => u !== name)].slice(0, RECENT_MAX));
     } catch (e) {
       // Erreur de l'API : message déjà traduit par le serveur ; sinon réseau injoignable
       setError(e instanceof ApiError ? e.message : t("login.network"));
@@ -269,52 +236,6 @@ export function LoginPage() {
                 </div>
                 <FieldError id="login-username-error" message={fieldErrors.username} />
               </div>
-
-              {recent.length > 0 && (
-                <div>
-                  <div className="mb-2 flex items-center justify-between gap-2">
-                    <span id="login-recent" className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                      {t("login.recent")}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={forgetRecent}
-                      className="min-h-9 rounded-lg px-2 text-xs font-medium text-slate-400 hover:bg-white/5 hover:text-slate-200"
-                    >
-                      {t("login.forgetRecent")}
-                    </button>
-                  </div>
-                  <div className="flex flex-wrap gap-2" role="group" aria-labelledby="login-recent">
-                    {recent.map((name) => {
-                      const active = username.toLowerCase() === name;
-                      return (
-                        <button
-                          key={name}
-                          type="button"
-                          onClick={() => pickRecent(name)}
-                          disabled={loading}
-                          aria-pressed={active}
-                          className={`flex min-h-12 items-center gap-2.5 rounded-2xl border py-1.5 pl-1.5 pr-4 text-base font-medium transition active:scale-95 ${
-                            active
-                              ? "border-orange-500 bg-orange-500/15 text-white"
-                              : "border-slate-700 bg-slate-800/60 text-slate-200 hover:border-slate-500"
-                          }`}
-                        >
-                          <span
-                            className={`flex h-9 w-9 items-center justify-center rounded-xl text-sm font-bold uppercase ${
-                              active ? "bg-orange-500 text-white" : "bg-slate-700 text-slate-200"
-                            }`}
-                            aria-hidden="true"
-                          >
-                            {name.slice(0, 1)}
-                          </span>
-                          {name}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
 
               {/* En paysage, les mentions restent dans la colonne de gauche */}
               <div className="mt-auto hidden md:landscape:block">{notes}</div>

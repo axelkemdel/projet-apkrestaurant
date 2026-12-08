@@ -380,12 +380,10 @@ export const en: Translation = {
   login: {
     clearUsername: "Clear username",
     closedRegistration: "Registration closed: accounts are created by the manager.",
-    forgetRecent: "Forget",
     forgot: "Forgot your PIN? Ask your manager.",
     network: "Server unreachable: check the Wi-Fi and try again.",
     pin: "PIN code",
     pinRequired: "Enter your PIN ({{min}} to {{max}} digits)",
-    recent: "Already used on this device",
     secure: "Encrypted sign-in · signs out after 5 min of inactivity",
     shuffle: "Shuffled keypad",
     shuffleHint: "Keys move after every attempt, against prying eyes",
