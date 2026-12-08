@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import express from "express";
+import compression from "compression";
 import { env } from "./lib/env.js";
 import { prisma } from "./lib/prisma.js";
 import { errorHandler } from "./lib/errors.js";
@@ -17,6 +18,11 @@ import { langOf, translate } from "./lib/i18n.js";
 const app = express();
 // helmet, CORS sans joker, cookies, limitation de débit, contrôle d'origine (anti-CSRF)
 applySecurity(app);
+// Compression des réponses (JSON de la carte/des stats/des bons, JS/CSS si jamais servis
+// depuis l'API) : gain net sur le Wi-Fi du restaurant, partagé entre toutes les tablettes.
+// Le filtre par défaut de `compression` exclut déjà les contenus déjà compressés
+// (images JPEG/PNG/WebP servies sous /uploads), donc rien à exclure explicitement ici.
+app.use(compression({ threshold: "1kb" }));
 app.use(express.json({ limit: "100kb" }));
 
 app.get("/api/health", (_req, res) => {
@@ -29,11 +35,15 @@ app.use("/api/orders", ordersRouter);
 app.use("/api/checkout", checkoutRouter);
 app.use("/api/admin", adminRouter);
 
-// Images des plats (noms aléatoires, contenu vérifié à l'upload)
+// Images des plats (noms aléatoires, contenu vérifié à l'upload). Le nom de fichier
+// est un UUID généré à chaque upload (voir lib/uploads.ts) : une même URL ne change
+// jamais de contenu, donc un cache long + immutable est sûr (pas de 7 jours à revalider :
+// si l'image change, le plat obtient une nouvelle URL, l'ancienne reste simplement orpheline).
 app.use(
   "/uploads",
   express.static(UPLOADS_DIR, {
-    maxAge: "7d",
+    maxAge: "1y",
+    immutable: true,
     index: false,
     setHeaders: (res) => res.setHeader("X-Content-Type-Options", "nosniff"),
   }),

@@ -25,6 +25,9 @@ validateIdParams(adminRouter, "id");
 adminRouter.use(requireAuth("ADMIN"));
 
 const id = (v: unknown) => String(v);
+/** `imageUpload` déclare deux champs (`image`, `thumbnail`) : `req.files` est un objet, pas un tableau. */
+type MenuUploadFiles = { image?: Express.Multer.File[]; thumbnail?: Express.Multer.File[] };
+const filesOf = (req: { files?: unknown }) => (req.files ?? {}) as MenuUploadFiles;
 const menuEvent = (item: { id: string; nameFr: string; nameEn: string; isAvailable: boolean; isArchived: boolean }) => ({
   id: item.id,
   nameFr: item.nameFr,
@@ -51,15 +54,17 @@ adminRouter.get("/menu", async (_req, res) => {
   res.json(await listAdminMenu());
 });
 
-/** Création d'un plat (multipart/form-data : champs + `image` facultatif). */
+/** Création d'un plat (multipart/form-data : champs + `image` et `thumbnail` facultatifs). */
 adminRouter.post("/menu", imageUpload, async (req, res) => {
-  const item = await createMenuItem(req.body, actorOf(req), req.file);
+  const files = filesOf(req);
+  const item = await createMenuItem(req.body, actorOf(req), files.image?.[0], files.thumbnail?.[0]);
   broadcastMenuUpdated({ action: "created", item: menuEvent(item) });
   res.status(201).json(item);
 });
 
 adminRouter.put("/menu/:id", imageUpload, async (req, res) => {
-  const item = await updateMenuItem(id(req.params.id), req.body, actorOf(req), req.file);
+  const files = filesOf(req);
+  const item = await updateMenuItem(id(req.params.id), req.body, actorOf(req), files.image?.[0], files.thumbnail?.[0]);
   broadcastMenuUpdated({ action: "updated", item: menuEvent(item) });
   res.json(item);
 });

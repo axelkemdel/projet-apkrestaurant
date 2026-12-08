@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, BadgePercent, ChefHat, Languages, Loader2, Printer, ReceiptText as ReceiptIcon, ShoppingBag } from "lucide-react";
+import { ArrowLeft, BadgePercent, ChefHat, Languages, Printer, ReceiptText as ReceiptIcon, ShoppingBag } from "lucide-react";
 import { AppHeader } from "../components/AppHeader";
+import { BillSkeleton, FloorPlanSkeleton } from "../components/Skeleton";
 import { toast } from "../components/Toasts";
 import { useTranslation } from "react-i18next";
 import { useLang } from "../lib/localize";
@@ -175,9 +176,7 @@ export function CashierView() {
           {overview ? (
             <FloorPlan overview={overview} filter={filter} onFilter={setFilter} selected={target} onSelect={setTarget} />
           ) : (
-            <div className="flex h-full items-center justify-center">
-              <Loader2 className="animate-spin text-slate-400" />
-            </div>
+            <FloorPlanSkeleton />
           )}
         </aside>
 
@@ -186,7 +185,7 @@ export function CashierView() {
           {!target ? (
             <EmptyState />
           ) : !bill ? (
-            <div className="flex flex-1 items-center justify-center">{loadingBill && <Loader2 className="animate-spin text-slate-400" />}</div>
+            loadingBill ? <BillSkeleton /> : <div className="flex-1" />
           ) : (
             <>
               <section className="flex min-h-0 min-w-0 flex-1 flex-col">

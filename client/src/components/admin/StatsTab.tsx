@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ArrowDownRight, ArrowUpRight, Banknote, CalendarDays, Hourglass, Loader2, ReceiptText as Receipt, UtensilsCrossed } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, Banknote, CalendarDays, Hourglass, ReceiptText as Receipt, UtensilsCrossed } from "lucide-react";
+import { StatsSkeleton } from "../Skeleton";
 import { api } from "../../lib/api";
 import { getSocket } from "../../lib/socket";
 import { formatNumber, formatPrice } from "../../lib/format";
@@ -77,11 +78,7 @@ export function StatsTab() {
   }, []);
 
   if (!daily || !top) {
-    return (
-      <div className="flex flex-1 items-center justify-center py-24">
-        <Loader2 className="animate-spin text-slate-400" />
-      </div>
-    );
+    return <StatsSkeleton />;
   }
 
   const isToday = date === isoDate();

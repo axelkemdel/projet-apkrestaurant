@@ -233,3 +233,31 @@ Règles :
 **Migration** — `20261008180000_bilingual_menu` renomme les colonnes existantes (pas de `DROP`) et initialise l'anglais avec le français : compléter ensuite les libellés anglais dans « Gestion du menu ». Les options déjà stockées en format monolingue sont lues automatiquement comme `{ fr, en }`.
 
 **Vérification** — `npm run test:i18n -w server` (API démarrée, base de démo fraîche).
+
+## Tests en conditions dégradées (coup de feu)
+
+`npm run test:perf` ouvre plusieurs tablettes à la fois (une par rôle : serveur,
+cuisine, caisse, gérant) dans un vrai navigateur (Chromium via Playwright), avec
+un CPU bridé (×4, tablette d'entrée de gamme) et un réseau dégradé (profil
+« Wi-Fi de restaurant saturé » par défaut, ou `--profile=slow3g` pour le
+préréglage « Slow 3G » des DevTools Chrome). Il vérifie le temps jusqu'à l'écran
+utile après connexion par code PIN, l'absence d'erreurs console, et relève les
+Core Web Vitals (LCP / INP / CLS) que l'application remonte déjà elle-même dans
+sa console (`client/src/lib/vitals.ts`).
+
+```bash
+npm install                  # première fois : ajoute Playwright et son Chromium
+npx playwright install chromium
+npm run db:seed -w server    # base de démo fraîche
+npm run dev                  # API sur :4000, front sur :5173
+npm run test:perf            # --tablets=2, --profile=slow3g… (voir l'en-tête du script)
+```
+
+Pour un contrôle manuel plus poussé (profilage image par image, comparaison
+avant/après un changement) : DevTools Chrome → onglet **Network** → Throttling
+→ « Slow 3G » (ou un profil personnalisé proche du Wi-Fi du restaurant pendant
+le service) ; onglet **Performance** → icône engrenage → CPU : « 4x
+slowdown » ; puis enregistrer un passage réel (connexion, prise de commande,
+encaissement) avec plusieurs onglets de rôles différents ouverts en parallèle,
+pour reproduire la charge partagée d'un vrai service plutôt que de juger un
+poste de développement rapide et seul sur le réseau.

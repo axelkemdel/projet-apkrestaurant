@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { Plus, Search, SlidersHorizontal, X } from "lucide-react";
 import { formatPrice } from "../../lib/format";
+import { dishThumbnailUrl, onDishImageError } from "../../lib/image";
 import { useTranslation } from "react-i18next";
 import { categoryName, itemDescription, itemName, useLang } from "../../lib/localize";
 import type { Category, MenuItem } from "../../types";
@@ -87,11 +88,11 @@ export function MenuBrowser({
               >
                 {item.imageUrl && (
                   <img
-                    src={item.imageUrl}
+                    src={dishThumbnailUrl(item.imageUrl)}
                     alt=""
                     loading="lazy"
                     className="-mx-3 -mt-3 mb-2 h-24 w-[calc(100%+1.5rem)] max-w-none rounded-t-2xl object-cover"
-                    onError={(e) => (e.currentTarget.style.display = "none")}
+                    onError={onDishImageError(item.imageUrl)}
                   />
                 )}
                 <span className="pr-8 font-semibold leading-tight">{itemName(item, lang)}</span>

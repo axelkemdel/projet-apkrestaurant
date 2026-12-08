@@ -84,18 +84,23 @@ async function assertCategory(categoryId: string) {
   }
 }
 
-/** Image retenue : fichier téléversé > URL saisie > suppression demandée > inchangée. */
-async function resolveImage(file: Express.Multer.File | undefined, imageUrl?: string, removeImage?: boolean) {
-  if (file) return { value: await saveDishImage(file), uploaded: true };
+/** Image retenue : fichier téléversé (+ vignette facultative) > URL saisie > suppression demandée > inchangée. */
+async function resolveImage(
+  file: Express.Multer.File | undefined,
+  thumbnail: Express.Multer.File | undefined,
+  imageUrl?: string,
+  removeImage?: boolean,
+) {
+  if (file) return { value: await saveDishImage(file, thumbnail), uploaded: true };
   if (imageUrl !== undefined && imageUrl !== "") return { value: imageUrl, uploaded: false };
   if (removeImage || imageUrl === "") return { value: null, uploaded: false };
   return undefined;
 }
 
-export async function createMenuItem(raw: unknown, actor: Actor, file?: Express.Multer.File) {
+export async function createMenuItem(raw: unknown, actor: Actor, file?: Express.Multer.File, thumbnail?: Express.Multer.File) {
   const input = createItemSchema.parse(raw);
   await assertCategory(input.categoryId);
-  const image = await resolveImage(file, input.imageUrl, input.removeImage);
+  const image = await resolveImage(file, thumbnail, input.imageUrl, input.removeImage);
   try {
     const item = await prisma.$transaction(async (tx) => {
       const created = await tx.menuItem.create({
@@ -128,13 +133,19 @@ export async function createMenuItem(raw: unknown, actor: Actor, file?: Express.
   }
 }
 
-export async function updateMenuItem(id: string, raw: unknown, actor: Actor, file?: Express.Multer.File) {
+export async function updateMenuItem(
+  id: string,
+  raw: unknown,
+  actor: Actor,
+  file?: Express.Multer.File,
+  thumbnail?: Express.Multer.File,
+) {
   const input = updateItemSchema.parse(raw);
   const current = await prisma.menuItem.findUnique({ where: { id } });
   if (!current) throw new HttpError(404, "menu.itemNotFound");
   if (input.categoryId) await assertCategory(input.categoryId);
 
-  const image = await resolveImage(file, input.imageUrl, input.removeImage);
+  const image = await resolveImage(file, thumbnail, input.imageUrl, input.removeImage);
   try {
     const item = await prisma.$transaction(async (tx) => {
       const updated = await tx.menuItem.update({

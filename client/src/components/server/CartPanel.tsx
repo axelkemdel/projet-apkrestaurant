@@ -28,7 +28,12 @@ export function CartPanel({
 }) {
   const { t } = useTranslation();
   const lang = useLang();
-  const { lines, setQuantity, clear } = useCart();
+  // Sélecteurs ciblés (et non un seul useCart() déstructuré) : ce panneau ne se re-rend
+  // que lorsque le panier lui-même change, pas à chaque changement de table ou de type
+  // de commande dans le store (actions stables, jamais recréées par Zustand).
+  const lines = useCart((s) => s.lines);
+  const setQuantity = useCart((s) => s.setQuantity);
+  const clear = useCart((s) => s.clear);
   const total = cartTotal(lines);
   const tableTotal = sentOrders.reduce((s, o) => s + o.totalAmount, 0);
 

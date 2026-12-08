@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowLeft, Loader2, ShoppingCart, X } from "lucide-react";
+import { ArrowLeft, ShoppingCart, X } from "lucide-react";
 import { AppHeader } from "../components/AppHeader";
+import { MenuBrowserSkeleton } from "../components/Skeleton";
 import { toast } from "../components/Toasts";
 import { useTranslation } from "react-i18next";
 import i18n, { currentLang } from "../i18n";
@@ -142,9 +143,7 @@ export function ServerView() {
       {!hasTarget ? (
         <TableSelector onSelect={selectTable} onTakeaway={selectTakeaway} />
       ) : !categories ? (
-        <div className="flex flex-1 items-center justify-center">
-          <Loader2 className="animate-spin text-slate-400" />
-        </div>
+        <MenuBrowserSkeleton />
       ) : (
         <div className="flex min-h-0 flex-1">
           <MenuBrowser
