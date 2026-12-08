@@ -51,7 +51,7 @@ ok((await req("/auth/mfa/enroll/start", { cookie: "restoapp_mfa=forged.token.val
 
 const start = await req("/auth/mfa/enroll/start", { cookie: challenge, body: {} });
 ok(start.s === 200 && /^[A-Z2-7]{32}$/.test(start.body.secret ?? ""), "secret TOTP de 160 bits (base32)");
-ok(/^otpauth:\/\/totp\/Appresto:admin\?/.test(start.body.otpauthUrl ?? "") && start.body.otpauthUrl.includes("issuer=Appresto"), "URI otpauth pour le QR code");
+ok(/^otpauth:\/\/totp\/Appresto(:|%3A)admin\?/.test(start.body.otpauthUrl ?? "") && start.body.otpauthUrl.includes("issuer=Appresto"), "URI otpauth pour le QR code");
 const secret = start.body.secret;
 const pending = await db.user.findUnique({ where: { username: "admin" } });
 ok(pending.totpPendingSecret && !pending.totpPendingSecret.includes(secret) && !pending.totpEnabledAt, "secret en attente chiffré en base, pas encore actif");
@@ -141,10 +141,14 @@ const success = (logs.body.items ?? []).filter((l) => l.action === "LOGIN_SUCCES
 ok(["enrolled", "totp", "recovery", "trusted_device"].every((m) => success.includes(m)), "connexions du gérant tracées avec la méthode (activation, code, secours, appareil)");
 
 // --- Limitation des essais (en dernier : bloque le compte 5 minutes) -------------
-const limited = await login("gerant2", "739104");
-const g2s2 = await req("/auth/mfa/enroll/start", { cookie: limited.cookie, body: {} });
+// Appareil distinct (IP simulée) : on mesure le seuil par compte, pas celui par appareil
+const device = { "x-forwarded-for": "10.77.0.1" };
+const limited = await login("gerant2", "739104", undefined, device);
+const g2s2 = await req("/auth/mfa/enroll/start", { cookie: limited.cookie, body: {}, headers: device });
 let statuses = [];
-for (let i = 0; i < 6; i++) statuses.push((await req("/auth/mfa/enroll/confirm", { cookie: limited.cookie, body: { code: totp(g2s2.body.secret, currentStep() - 10 - i) } })).s);
+for (let i = 0; i < 6; i++) {
+  statuses.push((await req("/auth/mfa/enroll/confirm", { cookie: limited.cookie, body: { code: totp(g2s2.body.secret, currentStep() - 10 - i) }, headers: device })).s);
+}
 ok(statuses.slice(0, 5).every((s) => s === 401) && statuses[5] === 429, `5 codes erronés puis blocage (${statuses.join(", ")})`);
 
 await db.$disconnect();
