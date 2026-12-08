@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { NavLink } from "react-router-dom";
-import { BarChart3, BookOpen, ChefHat, ChevronsLeft, ChevronsRight, LayoutGrid, ScrollText, Users, UtensilsCrossed, Wallet } from "lucide-react";
+import { Navigate, NavLink, useNavigate, useParams } from "react-router-dom";
+import { BarChart3, BookOpen, ChefHat, ChevronsLeft, ChevronsRight, LayoutGrid, QrCode, ScrollText, Users, UtensilsCrossed, Wallet } from "lucide-react";
 import { AppHeader } from "../components/AppHeader";
 import { useTranslation } from "react-i18next";
 import { Modal } from "../components/Modal";
@@ -9,29 +9,23 @@ import { StatsTab } from "../components/admin/StatsTab";
 import { MenuTab } from "../components/admin/MenuTab";
 import { StaffTab } from "../components/admin/StaffTab";
 import { AuditTab } from "../components/admin/AuditTab";
+import { TablesTab } from "../components/admin/TablesTab";
 
 const TABS = [
-  { id: "stats", label: "admin.tabStats", short: "admin.shortStats", Icon: BarChart3 },
-  { id: "menu", label: "admin.tabMenu", short: "admin.shortMenu", Icon: BookOpen },
-  { id: "staff", label: "admin.tabStaff", short: "admin.shortStaff", Icon: Users },
-  { id: "audit", label: "admin.tabAudit", short: "admin.shortAudit", Icon: ScrollText },
+  // `path` : adresse de l'onglet (/admin/dashboard, /admin/users…)
+  { id: "stats", path: "dashboard", label: "admin.tabStats", short: "admin.shortStats", Icon: BarChart3 },
+  { id: "menu", path: "menu", label: "admin.tabMenu", short: "admin.shortMenu", Icon: BookOpen },
+  { id: "tables", path: "tables", label: "admin.tabTables", short: "admin.shortTables", Icon: QrCode },
+  { id: "staff", path: "users", label: "admin.tabStaff", short: "admin.shortStaff", Icon: Users },
+  { id: "audit", path: "audit", label: "admin.tabAudit", short: "admin.shortAudit", Icon: ScrollText },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
 const VIEWS: { to: string; label: "nav.floorLong" | "nav.kitchenLong" | "nav.cashier"; Icon: typeof Wallet }[] = [
-  { to: "/serveur", label: "nav.floorLong", Icon: UtensilsCrossed },
-  { to: "/cuisine", label: "nav.kitchenLong", Icon: ChefHat },
-  { to: "/caisse", label: "nav.cashier", Icon: Wallet },
+  { to: "/pos/tables", label: "nav.floorLong", Icon: UtensilsCrossed },
+  { to: "/kds/kitchen", label: "nav.kitchenLong", Icon: ChefHat },
+  { to: "/cashier/checkout", label: "nav.cashier", Icon: Wallet },
 ];
-
-function readPref<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
-  try {
-    const v = sessionStorage.getItem(key) ?? localStorage.getItem(key);
-    return allowed.includes(v as T) ? (v as T) : fallback;
-  } catch {
-    return fallback;
-  }
-}
 
 /** Barre latérale dépliée par défaut sur grand écran (> 1024 px), repliée sur tablette. */
 function defaultCollapsed() {
@@ -53,17 +47,14 @@ function defaultCollapsed() {
  */
 export function AdminView() {
   const { t } = useTranslation();
-  const [tab, setTab] = useState<TabId>(() => readPref("admin-tab", TABS.map((t) => t.id), "stats"));
+  // L'onglet actif est porté par l'adresse : /admin/dashboard, /admin/menu, /admin/users…
+  const { section } = useParams();
+  const navigate = useNavigate();
+  const current = TABS.find((x) => x.path === section);
+  const tab: TabId = current?.id ?? "stats";
+  const setTab = (id: TabId) => navigate(`/admin/${TABS.find((x) => x.id === id)!.path}`);
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
   const [viewsOpen, setViewsOpen] = useState(false);
-
-  useEffect(() => {
-    try {
-      sessionStorage.setItem("admin-tab", tab);
-    } catch {
-      /* préférence non mémorisée */
-    }
-  }, [tab]);
 
   function toggleSidebar() {
     setCollapsed((c) => {
@@ -76,11 +67,12 @@ export function AdminView() {
     });
   }
 
-  const current = TABS.find((t) => t.id === tab)!;
+
+  if (!current) return <Navigate to="/admin/dashboard" replace />;
 
   return (
     <div className="flex h-full flex-col">
-      <AppHeader title={t(current.label)} hideNav />
+      <AppHeader title={t((current ?? TABS[0]).label)} hideNav />
       <div className="flex min-h-0 flex-1">
         {/* Barre latérale : tablette et plus */}
         <motion.aside
@@ -131,7 +123,17 @@ export function AdminView() {
           <div className="mx-auto max-w-7xl p-3 pb-24 sm:p-4 sm:pb-6 lg:p-6">
             <AnimatePresence mode="wait">
               <motion.div key={tab} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}>
-                {tab === "stats" ? <StatsTab /> : tab === "menu" ? <MenuTab /> : tab === "staff" ? <StaffTab /> : <AuditTab />}
+                {tab === "stats" ? (
+                  <StatsTab />
+                ) : tab === "menu" ? (
+                  <MenuTab />
+                ) : tab === "tables" ? (
+                  <TablesTab />
+                ) : tab === "staff" ? (
+                  <StaffTab />
+                ) : (
+                  <AuditTab />
+                )}
               </motion.div>
             </AnimatePresence>
           </div>
@@ -140,7 +142,7 @@ export function AdminView() {
 
       {/* Barre d'onglets inférieure : smartphone */}
       <nav
-        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden"
         role="tablist"
       >
         {TABS.map(({ id, short, Icon }) => (

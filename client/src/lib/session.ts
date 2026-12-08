@@ -1,20 +1,38 @@
-import { api } from "./api";
+import { api, refreshSession } from "./api";
 import { connectSocket, disconnectSocket } from "./socket";
 import { useAuth } from "../store/auth";
 import { useCart } from "../store/cart";
 import type { Role, User } from "../types";
 
 /**
- * Verrouillage automatique après inactivité (minutes), par rôle. Les écrans
- * cuisine sont des affichages muraux permanents : jamais verrouillés.
- * Le serveur ferme de toute façon une session inactive (SESSION_IDLE_MINUTES).
+ * Déconnexion automatique après inactivité (souris, toucher, clavier) : avertissement au
+ * bout de 4 min, déconnexion 60 s plus tard sans réponse (5 min au total).
  */
-export const IDLE_LOCK_MINUTES: Record<Role, number | null> = {
-  ADMIN: 5,
-  CAISSE: 5,
-  SERVEUR: 10,
-  CUISINE: null,
-};
+export const AUTO_LOGOUT = {
+  // Réglables à la compilation pour les essais (VITE_AUTO_LOGOUT_WARN_MS, VITE_AUTO_LOGOUT_COUNTDOWN_S)
+  warnAfterMs: Number(import.meta.env.VITE_AUTO_LOGOUT_WARN_MS) || 4 * 60_000,
+  countdownSeconds: Number(import.meta.env.VITE_AUTO_LOGOUT_COUNTDOWN_S) || 60,
+} as const;
+
+/**
+ * Les écrans cuisine (KDS) sont des affichages muraux permanents que personne ne touche
+ * pendant le service : jamais déconnectés pour inactivité (session bornée à 14 h côté serveur).
+ */
+export const autoLogoutApplies = (role: Role) => role !== "CUISINE";
+
+/** Le jeton d'accès vit 15 min : renouvelé toutes les 12 min tant que l'écran est utilisé. */
+const REFRESH_EVERY_MS = 12 * 60_000;
+let lastActivity = Date.now();
+if (typeof window !== "undefined") {
+  for (const e of ["pointerdown", "keydown"]) window.addEventListener(e, () => (lastActivity = Date.now()), { passive: true });
+  setInterval(async () => {
+    const { user, locked } = useAuth.getState();
+    if (!user || locked) return;
+    // Sans activité, on laisse la session expirer (sauf écran cuisine, affichage permanent)
+    if (user.role !== "CUISINE" && Date.now() - lastActivity > REFRESH_EVERY_MS) return;
+    if (!(await refreshSession())) useAuth.getState().expire();
+  }, REFRESH_EVERY_MS);
+}
 
 export async function restoreSession() {
   // Nettoyage : anciennes versions stockaient un jeton dans localStorage
@@ -24,6 +42,7 @@ export async function restoreSession() {
     /* stockage indisponible */
   }
   try {
+    // Le serveur renouvelle silencieusement un jeton d'accès expiré (cookie de rafraîchissement)
     const { user } = await api<{ user: User | null }>("/auth/me");
     if (!user) return useAuth.getState().clear();
     useAuth.getState().setSession(user);
@@ -33,14 +52,16 @@ export async function restoreSession() {
   }
 }
 
-export async function loginWithPin(name: string, pin: string) {
-  const { user } = await api<{ user: User }>("/auth/login", { method: "POST", body: JSON.stringify({ name, pin }) });
+/** Connexion par identifiant + code PIN ; les jetons sont posés en cookies HttpOnly par le serveur. */
+export async function loginWithCredentials(username: string, pin: string) {
+  const { user } = await api<{ user: User }>("/auth/login", { method: "POST", body: JSON.stringify({ username, pin }) });
+  lastActivity = Date.now();
   useAuth.getState().setSession(user);
   connectSocket();
   return user;
 }
 
-/** Verrouille l'écran : session serveur fermée, socket coupé, saisie du PIN requise pour reprendre. */
+/** Verrouille l'écran : session serveur révoquée, socket coupé, saisie du PIN requise pour reprendre. */
 export async function lockSession() {
   useAuth.getState().setLocked();
   disconnectSocket();

@@ -1,7 +1,9 @@
 import { randomInt } from "node:crypto";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
-import type { Role } from "@prisma/client";
+import { Prisma, type Role } from "@prisma/client";
+import { revokeUserSessions } from "../lib/auth.js";
+import { BCRYPT_COST, usernameSchema } from "./authService.js";
 import { prisma } from "../lib/prisma.js";
 import { HttpError } from "../lib/errors.js";
 import { audit, type Actor } from "../lib/audit.js";
@@ -15,26 +17,31 @@ import { audit, type Actor } from "../lib/audit.js";
 const pinSchema = z.string().regex(/^\d{4,6}$/, "validation.pinFormat");
 const roleSchema = z.enum(["ADMIN", "SERVEUR", "CUISINE", "CAISSE"]);
 
-const userSelect = { id: true, name: true, role: true, isActive: true, createdAt: true } as const;
+const userSelect = { id: true, name: true, username: true, role: true, isActive: true, lastLoginAt: true, createdAt: true } as const;
 
-function generatePin(): string {
-  return String(randomInt(0, 10_000)).padStart(4, "0");
+/** Création d'un collaborateur (inscription publique inexistante : seul le gérant crée des comptes). */
+export const createUserSchema = z
+  .object({ name: z.string().trim().min(1).max(60), username: usernameSchema, role: roleSchema, pin: pinSchema.optional() })
+  .strict();
+
+export const updateUserSchema = z
+  .object({
+    name: z.string().trim().min(1).max(60).optional(),
+    username: usernameSchema.optional(),
+    role: roleSchema.optional(),
+    isActive: z.boolean().optional(),
+  })
+  .strict();
+
+/** Identifiant déjà pris → 409 explicite (le gérant est authentifié, aucune fuite). */
+function usernameTaken(e: unknown): never {
+  if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") throw new HttpError(409, "users.usernameTaken");
+  throw e;
 }
 
-/**
- * Unicité (insensible à la casse) du nom parmi les comptes actifs : l'écran de connexion
- * identifie désormais un profil par son nom (plus par une tuile choisie dans une liste), donc
- * deux employés actifs ne peuvent plus porter le même nom. Vérif. applicative seulement (pas de
- * contrainte unique en base sur `User.name`) : en cas de double création concurrente, la seconde
- * échouerait quand même plus tard à la connexion (recherche par nom non déterministe), mais la
- * fenêtre de course n'est pas totalement fermée ici.
- */
-async function assertNameAvailable(name: string, excludeId?: string) {
-  const conflict = await prisma.user.findFirst({
-    where: { isActive: true, name: { equals: name, mode: "insensitive" }, ...(excludeId && { id: { not: excludeId } }) },
-    select: { id: true },
-  });
-  if (conflict) throw new HttpError(409, "users.nameTaken");
+/** PIN généré à 6 chiffres (1 000 000 combinaisons) ; un PIN saisi par le gérant peut en avoir 4 à 6. */
+function generatePin(): string {
+  return String(randomInt(0, 1_000_000)).padStart(6, "0");
 }
 
 export function listUsers() {
@@ -42,30 +49,34 @@ export function listUsers() {
 }
 
 export async function createUser(raw: unknown, actor: Actor) {
-  const input = z
-    .object({ name: z.string().trim().min(1).max(60), role: roleSchema, pin: pinSchema.optional() })
-    .strict()
-    .parse(raw);
-  await assertNameAvailable(input.name);
+  const input = createUserSchema.parse(raw);
   const pin = input.pin ?? generatePin();
-  const pinHash = await bcrypt.hash(pin, 10);
-  const user = await prisma.$transaction(async (tx) => {
-    const created = await tx.user.create({ data: { name: input.name, role: input.role, pinHash }, select: userSelect });
-    await audit(tx, actor, "USER_CREATED", { targetUserId: created.id, name: created.name, role: created.role });
-    return created;
-  });
+  const pinHash = await bcrypt.hash(pin, BCRYPT_COST);
+  const user = await prisma
+    .$transaction(async (tx) => {
+      const created = await tx.user.create({ data: { name: input.name, username: input.username, role: input.role, pinHash }, select: userSelect });
+      await audit(tx, actor, "USER_CREATED", { targetUserId: created.id, name: created.name, username: created.username, role: created.role });
+      return created;
+    })
+    .catch(usernameTaken);
   return { user, pin };
 }
 
-/** Empêche de se retirer soi-même l'accès gérant, ou de supprimer le dernier gérant actif. */
-async function assertAdminRemains(targetId: string, actorId: string, next: { role?: Role; isActive?: boolean }) {
-  const target = await prisma.user.findUnique({ where: { id: targetId } });
+type Tx = Prisma.TransactionClient;
+
+/**
+ * Empêche de se retirer soi-même l'accès gérant, ou de supprimer le dernier gérant actif.
+ * Exécuté DANS la transaction, gérants actifs verrouillés (FOR UPDATE) : deux gérants qui
+ * se rétrograderaient mutuellement au même instant ne peuvent pas laisser zéro gérant.
+ */
+async function assertAdminRemains(tx: Tx, targetId: string, actorId: string, next: { role?: Role; isActive?: boolean }) {
+  const admins = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "User" WHERE role = 'ADMIN' AND "isActive" = true FOR UPDATE`;
+  const target = await tx.user.findUnique({ where: { id: targetId } });
   if (!target) throw new HttpError(404, "users.notFound");
   const losesAdmin = target.role === "ADMIN" && target.isActive && (next.role !== undefined && next.role !== "ADMIN" || next.isActive === false);
   if (!losesAdmin) return target;
   if (targetId === actorId) throw new HttpError(409, "users.cannotRemoveOwnAdmin");
-  const admins = await prisma.user.count({ where: { role: "ADMIN", isActive: true } });
-  if (admins <= 1) throw new HttpError(409, "users.lastAdmin");
+  if (admins.length <= 1) throw new HttpError(409, "users.lastAdmin");
   return target;
 }
 
@@ -74,23 +85,19 @@ async function assertAdminRemains(targetId: string, actorId: string, next: { rol
  * les sessions ouvertes de l'employé (il doit se reconnecter / perd l'accès).
  */
 export async function updateUser(id: string, raw: unknown, actor: Actor) {
-  const input = z
-    .object({ name: z.string().trim().min(1).max(60).optional(), role: roleSchema.optional(), isActive: z.boolean().optional() })
-    .strict()
-    .parse(raw);
-  const target = await assertAdminRemains(id, actor.id, input);
-  if (input.name !== undefined && input.name.toLowerCase() !== target.name.toLowerCase()) {
-    await assertNameAvailable(input.name, id);
-  }
-  const roleChanged = input.role !== undefined && input.role !== target.role;
-  const statusChanged = input.isActive !== undefined && input.isActive !== target.isActive;
-  const revoke = roleChanged || (statusChanged && input.isActive === false);
+  const input = updateUserSchema.parse(raw);
+  let revoke = false;
   const user = await prisma.$transaction(async (tx) => {
+    const target = await assertAdminRemains(tx, id, actor.id, input);
+    const roleChanged = input.role !== undefined && input.role !== target.role;
+    const statusChanged = input.isActive !== undefined && input.isActive !== target.isActive;
+    revoke = roleChanged || (statusChanged && input.isActive === false);
     const updated = await tx.user.update({
       where: { id },
       data: { ...input, ...(revoke && { sessionVersion: { increment: 1 } }) },
       select: userSelect,
-    });
+    }).catch(usernameTaken);
+    if (revoke) await revokeUserSessions(tx, id, roleChanged ? "role_changed" : "deactivated");
     if (roleChanged) {
       await audit(tx, actor, "USER_ROLE_CHANGED", { targetUserId: id, name: updated.name, oldRole: target.role, newRole: updated.role });
     }
@@ -103,24 +110,30 @@ export async function updateUser(id: string, raw: unknown, actor: Actor) {
 }
 
 /**
- * Réinitialise le PIN (saisi ou généré). Les sessions ouvertes de l'employé
- * sont fermées, sauf s'il s'agit de son propre PIN (le gérant reste connecté).
+ * Réinitialise le PIN (saisi ou généré). Les sessions ouvertes de l'employé sont
+ * fermées. S'il s'agit de son propre PIN, le gérant garde la session de CET appareil,
+ * mais toutes ses autres sessions sont fermées (un appareil volé perd l'accès).
  */
-export async function resetPin(id: string, raw: unknown, actor: Actor) {
+export async function resetPin(id: string, raw: unknown, actor: Actor, currentSessionId?: string) {
   const input = z.object({ pin: pinSchema.optional() }).strict().parse(raw ?? {});
   if (!(await prisma.user.findUnique({ where: { id } }))) throw new HttpError(404, "users.notFound");
   const pin = input.pin ?? generatePin();
-  const pinHash = await bcrypt.hash(pin, 10);
+  const pinHash = await bcrypt.hash(pin, BCRYPT_COST);
   const revoke = id !== actor.id;
+  const otherSessions = revoke
+    ? []
+    : await prisma.authSession.findMany({ where: { userId: id, revokedAt: null, ...(currentSessionId && { id: { not: currentSessionId } }) }, select: { id: true } });
   const user = await prisma.$transaction(async (tx) => {
     const updated = await tx.user.update({
       where: { id },
       data: { pinHash, ...(revoke && { sessionVersion: { increment: 1 } }) },
       select: userSelect,
     });
+    if (revoke) await revokeUserSessions(tx, id, "pin_reset");
+    else await revokeUserSessions(tx, id, "pin_reset", currentSessionId);
     // Le PIN lui-même n'est jamais journalisé
     await audit(tx, actor, "PIN_RESET", { targetUserId: id, name: updated.name, generated: !input.pin });
     return updated;
   });
-  return { user, pin, revoked: revoke };
+  return { user, pin, revoked: revoke, revokedSessionIds: otherSessions.map((s) => s.id) };
 }

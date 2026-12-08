@@ -1,17 +1,19 @@
 import type { Server as HttpServer } from "node:http";
-import { Server, type Socket } from "socket.io";
+import { Server, type Namespace, type Socket } from "socket.io";
 import type { Table } from "@prisma/client";
 import { env } from "./lib/env.js";
 import { z } from "zod";
 import { parseCookie } from "cookie";
-import { authenticate, SESSION_COOKIE, type AuthUser } from "./lib/auth.js";
-import { idSchema, isAllowedOrigin } from "./lib/security.js";
+import { ACCESS_COOKIE, authenticate, revokeSession, type AuthUser } from "./lib/auth.js";
+import { forwardedHostOf, fromTrustedProxy, idSchema, proxyHops, isAllowedOrigin, isTrustedOrigin } from "./lib/security.js";
 import type { Actor } from "./lib/audit.js";
 import { HttpError, toErrorPayload } from "./lib/errors.js";
+import { prisma } from "./lib/prisma.js";
 import { parseLang, type Lang } from "./lib/i18n.js";
 import { createOrder, updateOrderStatus, type OrderWithRelations } from "./services/orders.js";
 import type { BillChange, PayResult } from "./services/checkout.js";
 import { releaseTableIfIdle } from "./services/tables.js";
+import { tableByToken, toPublicOrder, type AssistanceKind, type PublicOrder } from "./services/publicPortal.js";
 
 /**
  * Contrat des événements temps réel.
@@ -27,6 +29,14 @@ import { releaseTableIfIdle } from "./services/tables.js";
  *   - `payment_recorded` : versement encaissé (solde restant, addition close ou non)
  *   - `bill_updated`  : addition modifiée par une remise
  *   - `menu_updated`  : carte modifiée (rupture de stock, plat ajouté / modifié / supprimé)
+ *   - `server_alert`  : un client appelle un serveur depuis le QR code de sa table
+ *   - `request_bill`  : un client demande l'addition
+ *   - `table_alert_cleared` : demande prise en compte par le personnel
+ *
+ * Espace de noms public `/public` (clients, sans compte, authentifiés par le jeton du QR code) :
+ *   - `order_status_changed` : bon de la table créé ou modifié (vue client épurée)
+ *   - `table_updated` : statut de la table / demandes en cours
+ *   - `menu_updated`  : la carte a changé (rupture…), à recharger
  */
 export interface ServerToClientEvents {
   new_order: (order: OrderWithRelations) => void;
@@ -35,6 +45,29 @@ export interface ServerToClientEvents {
   payment_recorded: (event: PaymentEvent) => void;
   menu_updated: (event: MenuEvent) => void;
   bill_updated: (event: { tableId: string | null; orderIds: string[]; remaining: number; closed: boolean }) => void;
+  server_alert: (alert: StaffAlert) => void;
+  request_bill: (alert: StaffAlert) => void;
+  table_alert_cleared: (event: { tableId: string; number: number; kind: AssistanceKind | "ALL" }) => void;
+}
+
+export interface StaffAlert {
+  tableId: string;
+  number: number;
+  kind: AssistanceKind;
+  requestedAt: Date;
+}
+
+/** Ce que voit un client : sa table uniquement. */
+export interface PublicTablePatch {
+  status?: string;
+  callRequestedAt?: Date | null;
+  billRequestedAt?: Date | null;
+}
+
+interface PublicServerToClient {
+  order_status_changed: (order: PublicOrder) => void;
+  table_updated: (patch: PublicTablePatch) => void;
+  menu_updated: () => void;
 }
 
 export interface MenuEvent {
@@ -61,17 +94,19 @@ export interface ClientToServerEvents {
 
 interface SocketData {
   user: AuthUser;
+  /** Session (appareil) ayant ouvert la connexion : revérifiée périodiquement */
+  sessionId: string;
   ip: string | null;
   /** Langue de l'écran, pour traduire les erreurs renvoyées dans les accusés de réception */
   lang: Lang;
 }
 
-/** IP de l'appareil : X-Forwarded-For seulement si la connexion vient d'un proxy local (cf. TRUST_PROXY). */
+/** IP de l'appareil : X-Forwarded-For seulement si la connexion vient d'un proxy de confiance (cf. TRUST_PROXY). */
 function clientIp(socket: { handshake: { address: string; headers: Record<string, string | string[] | undefined> } }) {
   const direct = socket.handshake.address;
   const forwarded = socket.handshake.headers["x-forwarded-for"];
-  const isLoopback = /^(::1|127\.|::ffff:127\.)/.test(direct);
-  if (isLoopback && typeof forwarded === "string") return forwarded.split(",")[0].trim();
+  // Adresses ajoutées par NOS proxys = les dernières de la liste (les précédentes sont falsifiables)
+  if (fromTrustedProxy(direct) && typeof forwarded === "string") return forwarded.split(",").at(-proxyHops())?.trim() || direct;
   return direct;
 }
 
@@ -97,12 +132,84 @@ const roomsByRole: Record<AuthUser["role"], string[]> = {
 };
 
 let io: IO | undefined;
+let publicNs: Namespace<Record<string, never>, PublicServerToClient, Record<string, never>, { tableId: string }> | undefined;
+
+const tableRoom = (tableId: string) => `table:${tableId}`;
+
+/** Bon créé / modifié : les clients de la table (QR) le voient évoluer en direct. */
+function notifyCustomers(order: OrderWithRelations) {
+  if (order.tableId) publicNs?.to(tableRoom(order.tableId)).emit("order_status_changed", toPublicOrder(order));
+}
+
+function notifyCustomerTable(tableId: string, patch: PublicTablePatch) {
+  publicNs?.to(tableRoom(tableId)).emit("table_updated", patch);
+}
+
+/** Statut d'une table changé : tous les écrans du personnel + les clients de cette table. */
+export function broadcastTable(table: { id: string; number: number; status: Table["status"] }) {
+  getIO().emit("table_updated", { id: table.id, number: table.number, status: table.status });
+  notifyCustomerTable(table.id, {
+    status: table.status,
+    // Table libérée : les demandes en attente ont été effacées
+    ...(table.status === "FREE" && { callRequestedAt: null, billRequestedAt: null }),
+  });
+}
+
+/** Demande d'un client (appel serveur / addition) relayée aux tablettes concernées. */
+export function broadcastAssistance(table: Table, kind: AssistanceKind) {
+  const requestedAt = (kind === "CALL" ? table.callRequestedAt : table.billRequestedAt) ?? new Date();
+  const alert: StaffAlert = { tableId: table.id, number: table.number, kind, requestedAt };
+  if (kind === "CALL") getIO().to([ROOMS.floor, ROOMS.admin]).emit("server_alert", alert);
+  else getIO().to([ROOMS.floor, ROOMS.cashier, ROOMS.admin]).emit("request_bill", alert);
+  notifyCustomerTable(table.id, { callRequestedAt: table.callRequestedAt, billRequestedAt: table.billRequestedAt });
+}
+
+export function broadcastAssistanceCleared(table: Table, kind: AssistanceKind | "ALL") {
+  getIO().to([ROOMS.floor, ROOMS.cashier, ROOMS.admin]).emit("table_alert_cleared", { tableId: table.id, number: table.number, kind });
+  notifyCustomerTable(table.id, { callRequestedAt: table.callRequestedAt, billRequestedAt: table.billRequestedAt });
+}
+
+/** QR code régénéré : les clients connectés avec l'ancien jeton sont déconnectés. */
+export function disconnectTableCustomers(tableId: string) {
+  publicNs?.in(tableRoom(tableId)).disconnectSockets(true);
+}
 
 const userRoom = (userId: string) => `user:${userId}`;
 
 /** Coupe les connexions temps réel d'un employé (PIN réinitialisé, compte désactivé…). */
 export function disconnectUser(userId: string) {
   getIO().in(userRoom(userId)).disconnectSockets(true);
+}
+
+const sessionRoom = (sessionId: string) => `session:${sessionId}`;
+
+/** Déconnexion / session révoquée : le temps réel de cet appareil est coupé immédiatement. */
+export function disconnectSession(sessionId: string) {
+  getIO().in(sessionRoom(sessionId)).disconnectSockets(true);
+}
+
+/**
+ * Zero-Trust : une connexion Socket.io ouverte n'est pas un blanc-seing. Toutes les
+ * 60 s, les sessions des connexions ouvertes sont revérifiées en base ; une session
+ * révoquée, expirée ou un compte désactivé ferme la connexion.
+ */
+const REVALIDATE_EVERY_MS = 60_000;
+async function revalidateSockets() {
+  const sockets = await getIO().fetchSockets();
+  const ids = [...new Set(sockets.map((s) => s.data.sessionId).filter(Boolean))];
+  if (ids.length === 0) return;
+  const valid = await prisma.authSession.findMany({
+    where: { id: { in: ids }, revokedAt: null, expiresAt: { gt: new Date() }, user: { isActive: true } },
+    select: { id: true, lastUsedAt: true, user: { select: { role: true } } },
+  });
+  // Une connexion temps réel ne prolonge pas une session inactive (sauf écrans cuisine)
+  const idleBefore = Date.now() - env.sessionIdleMinutes * 60_000;
+  for (const v of valid) {
+    if (v.user.role !== "CUISINE" && v.lastUsedAt.getTime() < idleBefore) await revokeSession(v.id, "idle");
+  }
+  const active = valid.filter((v) => v.user.role === "CUISINE" || v.lastUsedAt.getTime() >= idleBefore);
+  const ok = new Set(active.map((v) => v.id));
+  for (const id of ids) if (!ok.has(id)) disconnectSession(id);
 }
 
 export function getIO(): IO {
@@ -113,22 +220,23 @@ export function getIO(): IO {
 /** Diffuse un nouveau bon à tous les postes concernés. */
 export function broadcastNewOrder(order: OrderWithRelations) {
   getIO().to([ROOMS.kitchen, ROOMS.floor, ROOMS.cashier, ROOMS.admin]).emit("new_order", order);
-  if (order.table) {
-    getIO().emit("table_updated", { id: order.table.id, number: order.table.number, status: "OCCUPIED" });
-  }
+  notifyCustomers(order);
+  if (order.table) broadcastTable({ id: order.table.id, number: order.table.number, status: "OCCUPIED" });
 }
 
 export async function broadcastOrderUpdated(order: OrderWithRelations) {
   getIO().to([ROOMS.kitchen, ROOMS.floor, ROOMS.cashier, ROOMS.admin]).emit("order_updated", order);
+  notifyCustomers(order);
   if (order.status === "CANCELLED" || order.status === "PAID") {
     const table = await releaseTableIfIdle(order.tableId);
-    if (table) getIO().emit("table_updated", { id: table.id, number: table.number, status: table.status });
+    if (table) broadcastTable(table);
   }
 }
 
 /** Carte modifiée (rupture, prix, nouveau plat…) : toutes les tablettes rechargent la carte. */
 export function broadcastMenuUpdated(event: MenuEvent) {
   getIO().emit("menu_updated", event);
+  publicNs?.emit("menu_updated");
 }
 
 /** Addition modifiée sans encaissement (remise) : caisses à jour, bons / table soldés diffusés. */
@@ -142,8 +250,9 @@ export function broadcastBillChange(result: BillChange) {
   });
   for (const order of result.updatedOrders) {
     io.to([ROOMS.kitchen, ROOMS.floor, ROOMS.cashier, ROOMS.admin]).emit("order_updated", order);
+    notifyCustomers(order);
   }
-  if (result.tableReleased) io.emit("table_updated", result.tableReleased);
+  if (result.tableReleased) broadcastTable(result.tableReleased);
 }
 
 /** Après un encaissement : caisses, serveurs et KDS sont mis à jour ; la table libérée est diffusée à tous. */
@@ -159,8 +268,9 @@ export function broadcastPayment(result: PayResult) {
   });
   for (const order of result.updatedOrders) {
     io.to([ROOMS.kitchen, ROOMS.floor, ROOMS.cashier, ROOMS.admin]).emit("order_updated", order);
+    notifyCustomers(order);
   }
-  if (result.tableReleased) io.emit("table_updated", result.tableReleased);
+  if (result.tableReleased) broadcastTable(result.tableReleased);
 }
 
 function canSendOrders(user: AuthUser) {
@@ -184,12 +294,12 @@ async function withAck<T>(ack: unknown, fn: () => Promise<T>, lang: Lang = "fr")
 
 export function initRealtime(httpServer: HttpServer): IO {
   io = new Server(httpServer, {
-    cors: { origin: env.corsOrigin, credentials: true },
+    cors: { origin: (origin, cb) => cb(null, !origin || isTrustedOrigin(origin)), credentials: true },
     maxHttpBufferSize: 100_000, // aligné sur la limite des corps JSON de l'API
     // Anti « cross-site WebSocket hijacking » : origine vérifiée avant le handshake
     allowRequest: (req, cb) => {
       const origin = req.headers.origin;
-      cb(null, !origin || isAllowedOrigin(origin, req.headers.host));
+      cb(null, !origin || isAllowedOrigin(origin, req.headers.host, forwardedHostOf(req.socket.remoteAddress, req.headers["x-forwarded-host"])));
     },
   });
 
@@ -198,8 +308,9 @@ export function initRealtime(httpServer: HttpServer): IO {
   io.use(async (socket, next) => {
     try {
       const cookies = parseCookie(socket.handshake.headers.cookie ?? "");
-      const { user } = await authenticate(cookies[SESSION_COOKIE]);
+      const { user, sessionId } = await authenticate(cookies[ACCESS_COOKIE]);
       socket.data.user = user;
+      socket.data.sessionId = sessionId;
       socket.data.ip = clientIp(socket);
       socket.data.lang = parseLang(socket.handshake.auth?.lang);
       next();
@@ -208,9 +319,26 @@ export function initRealtime(httpServer: HttpServer): IO {
     }
   });
 
+  // Clients (QR code) : pas de session, le jeton secret de la table fait office de clé.
+  // Ils ne reçoivent que les événements de leur table et n'émettent rien.
+  const ns = io.of("/public") as unknown as NonNullable<typeof publicNs>;
+  publicNs = ns;
+  ns.use(async (socket, next) => {
+    try {
+      const table = await tableByToken(socket.handshake.auth?.token);
+      socket.data.tableId = table.id;
+      next();
+    } catch {
+      next(new Error("invalid_qr"));
+    }
+  });
+  ns.on("connection", (socket) => {
+    void socket.join(tableRoom(socket.data.tableId));
+  });
+
   io.on("connection", (socket: Socket<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>) => {
     const { user } = socket.data;
-    socket.join([...roomsByRole[user.role], userRoom(user.id)]);
+    socket.join([...roomsByRole[user.role], userRoom(user.id), sessionRoom(socket.data.sessionId)]);
 
     socket.on("new_order", (payload, ack) =>
       withAck(ack, async () => {
@@ -237,6 +365,8 @@ export function initRealtime(httpServer: HttpServer): IO {
       }, socket.data.lang),
     );
   });
+
+  setInterval(() => void revalidateSockets().catch((e) => console.error("Revalidation des sockets", e)), REVALIDATE_EVERY_MS).unref();
 
   return io;
 }

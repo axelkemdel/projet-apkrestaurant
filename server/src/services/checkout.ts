@@ -6,7 +6,7 @@ import { restaurantInfo } from "../lib/restaurant.js";
 import { orderInclude, type OrderWithRelations } from "./orders.js";
 import { env } from "../lib/env.js";
 import { audit, type Actor } from "../lib/audit.js";
-import { idSchema } from "../lib/security.js";
+import { MAX_AMOUNT, idSchema } from "../lib/security.js";
 
 type Tx = Prisma.TransactionClient;
 
@@ -90,7 +90,8 @@ export async function getOrderBill(orderId: string) {
 
 export async function getCheckoutOverview() {
   const [tables, openOrders] = await Promise.all([
-    prisma.table.findMany({ orderBy: { number: "asc" } }),
+    // Jeton du QR code jamais exposé hors du back-office
+    prisma.table.findMany({ orderBy: { number: "asc" }, omit: { qrToken: true } }),
     prisma.order.findMany({
       where: { paidAt: null, status: { not: "CANCELLED" } },
       select: {
@@ -133,7 +134,7 @@ export async function getCheckoutOverview() {
     tables: tables.map((t) => ({ ...t, bill: summarize(openOrders.filter((o) => o.tableId === t.id)) })),
     takeaway: openOrders
       .filter((o) => !o.tableId)
-      .map((o) => ({ id: o.id, number: o.number, type: o.type, status: o.status, server: o.server.name, bill: summarize([o]) })),
+      .map((o) => ({ id: o.id, number: o.number, type: o.type, status: o.status, server: o.server?.name ?? null, bill: summarize([o]) })),
   };
 }
 
@@ -147,14 +148,14 @@ export const payInputSchema = z
     orderId: idSchema.optional(),
     mode: z.enum(["CASH", "CARD", "ORANGE_MONEY", "TELECEL_CASH"]),
     /** Montant à imputer (division égale, acompte, solde). Ignoré si `items` est fourni. */
-    amount: z.number().int().positive().optional(),
+    amount: z.number().int().positive().max(MAX_AMOUNT, "validation.amountTooLarge").optional(),
     /** Paiement par sélection d'articles : le montant est calculé côté serveur. */
     items: z
       .array(z.object({ orderItemId: idSchema, quantity: z.number().int().positive().max(1000) }).strict())
       .min(1)
       .optional(),
     /** Espèces remises par le client (rendu de monnaie calculé côté serveur). */
-    amountReceived: z.number().int().positive().optional(),
+    amountReceived: z.number().int().positive().max(MAX_AMOUNT, "validation.amountTooLarge").optional(),
     reference: z.string().trim().max(60).optional(),
     label: z.string().trim().max(40).optional(),
   })
@@ -219,7 +220,10 @@ async function settleBill(tx: Tx, target: BillTarget, bill: Awaited<ReturnType<t
       where: { tableId: target.tableId, status: { notIn: ["PAID", "CANCELLED"] } },
     });
     if (stillOpen === 0) {
-      const table = await tx.table.update({ where: { id: target.tableId }, data: { status: "FREE" } });
+      const table = await tx.table.update({
+        where: { id: target.tableId },
+        data: { status: "FREE", callRequestedAt: null, billRequestedAt: null },
+      });
       tableReleased = { id: table.id, number: table.number, status: "FREE" };
     }
   }
@@ -322,7 +326,7 @@ export const discountInputSchema = z
     tableId: idSchema.optional(),
     orderId: idSchema.optional(),
     kind: z.enum(["PERCENT", "AMOUNT"]),
-    value: z.number().int().positive(),
+    value: z.number().int().positive().max(MAX_AMOUNT, "validation.amountTooLarge"),
     reason: z.string().trim().min(3, "validation.reasonRequired").max(120),
   })
   .strict()
@@ -438,7 +442,8 @@ export async function getReceipt(paymentId: string) {
     ticketNumber: payment.number,
     createdAt: payment.createdAt,
     cashier: payment.cashier.name,
-    servers: [...new Set(payment.orders.map((o) => o.server.name))],
+    // Bons commandés par le client (QR) : pas de serveur à nommer
+    servers: [...new Set(payment.orders.flatMap((o) => (o.server ? [o.server.name] : [])))],
     table: payment.table?.number ?? null,
     orderType: first?.type ?? "DINE_IN",
     /** Langue du client (langue de prise de commande) : langue par défaut du ticket */

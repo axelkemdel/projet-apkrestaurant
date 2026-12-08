@@ -11,9 +11,11 @@ import { tablesRouter } from "./routes/tables.js";
 import { ordersRouter } from "./routes/orders.js";
 import { checkoutRouter } from "./routes/checkout.js";
 import { adminRouter } from "./routes/admin.js";
+import { publicRouter } from "./routes/public.js";
 import { UPLOADS_DIR } from "./lib/uploads.js";
 import { applySecurity } from "./lib/security.js";
 import { langOf, translate } from "./lib/i18n.js";
+import { serveClient } from "./lib/clientApp.js";
 
 const app = express();
 // helmet, CORS sans joker, cookies, limitation de débit, contrôle d'origine (anti-CSRF)
@@ -34,6 +36,8 @@ app.use("/api/tables", tablesRouter);
 app.use("/api/orders", ordersRouter);
 app.use("/api/checkout", checkoutRouter);
 app.use("/api/admin", adminRouter);
+// Portail client (QR code) : sans compte, limité à la table du jeton
+app.use("/api/public", publicRouter);
 
 // Images des plats (noms aléatoires, contenu vérifié à l'upload). Le nom de fichier
 // est un UUID généré à chaque upload (voir lib/uploads.ts) : une même URL ne change
@@ -48,6 +52,8 @@ app.use(
     setHeaders: (res) => res.setHeader("X-Content-Type-Options", "nosniff"),
   }),
 );
+// Interface compilée (production, application Android) : même origine que l'API
+serveClient(app);
 app.use("/api", (req, res) => {
   res.status(404).json({ code: "http.notFound", error: translate(langOf(req), "http.notFound") });
 });
@@ -57,7 +63,7 @@ const httpServer = createServer(app);
 initRealtime(httpServer);
 
 httpServer.listen(env.port, () => {
-  console.log(`RestoApp API + Socket.io sur http://localhost:${env.port}`);
+  console.log(`Appresto — API + Socket.io sur http://localhost:${env.port}`);
 });
 
 async function shutdown() {

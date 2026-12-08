@@ -1,13 +1,25 @@
 {
   "name": "restoapp",
   "private": true,
-  "workspaces": ["server", "client"],
+  "workspaces": [
+    "server",
+    "client"
+  ],
   "scripts": {
     "dev": "npm run dev -w server & npm run dev -w client & wait",
     "dev:server": "npm run dev -w server",
     "dev:client": "npm run dev -w client",
     "build": "npm run build -w server && npm run build -w client",
     "db:setup": "npm run db:migrate -w server && npm run db:seed -w server",
+    "cap:build": "npm run cap:build -w client",
+    "cap:open": "npm run cap:open -w client",
+    "apk:debug": "npm run apk:debug -w client",
+    "build:prod": "CI=true npm run build",
+    "start:prod": "npm run start:prod -w server",
+    "db:deploy": "npm run db:deploy -w server",
+    "pins:reset": "npm run pins:reset -w server --",
+    "keystore:create": "bash client/scripts/create-keystore.sh",
+    "apk:release": "npm run cap:release -w client",
     "test:perf": "node server/tests/perf-throttle.e2e.mjs"
   },
   "devDependencies": {

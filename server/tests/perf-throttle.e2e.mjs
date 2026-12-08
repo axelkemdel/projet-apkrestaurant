@@ -19,6 +19,9 @@
  * en ouvrant soi-même les DevTools (onglet Network → Throttling, onglet
  * Performance → CPU 4x slowdown) sur plusieurs tablettes à la fois.
  *
+ * Comptes de démonstration du seed (identifiant + PIN) : à adapter si les PIN ont été
+ * changés (pins:reset).
+ *
  * Ce que ça vérifie : temps jusqu'à l'écran utile après connexion (PIN), absence
  * d'erreurs console, et les Core Web Vitals (LCP / INP / CLS) que l'app remonte
  * déjà elle-même dans sa console (voir client/src/lib/vitals.ts) — précisément
@@ -44,13 +47,13 @@ const profile = PROFILES[arg("profile", "busywifi")] ?? PROFILES.busywifi;
 const CPU_RATE = 4; // tablette d'entrée de gamme : le CPU y est ~4x plus lent qu'un poste de développement
 
 const ROLES = [
-  { name: "Awa", pin: "1111", role: "serveur", ready: 'input[placeholder]:visible, [class*="MenuBrowser"]' },
-  { name: "Cuisine", pin: "3333", role: "cuisine", ready: "text=/Cuisine|Bar/i" },
-  { name: "Caisse", pin: "4444", role: "caisse", ready: "text=/Addition|solde|table/i" },
-  { name: "Admin", pin: "0000", role: "gérant", ready: "text=/Stats|Statistiques|Menu|Équipe/i" },
+  { username: "awa", pin: "1111", role: "serveur", ready: 'input[placeholder]:visible, [class*="MenuBrowser"]' },
+  { username: "cuisine", pin: "3333", role: "cuisine", ready: "text=/Cuisine|Bar/i" },
+  { username: "caisse", pin: "4444", role: "caisse", ready: "text=/Addition|solde|table/i" },
+  { username: "admin", pin: "0000", role: "gérant", ready: "text=/Stats|Statistiques|Menu|Équipe/i" },
 ].slice(0, Number(arg("tablets", 4)));
 
-async function openTablet(browser, { name, pin, role }) {
+async function openTablet(browser, { username, pin, role }) {
   const context = await browser.newContext({ viewport: { width: 820, height: 1180 } });
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
@@ -67,10 +70,13 @@ async function openTablet(browser, { name, pin, role }) {
 
   const t0 = Date.now();
   await page.goto(BASE_URL, { waitUntil: "domcontentloaded" });
-  // Carte de profil (tuile de connexion), puis code PIN, puis validation (dernière touche du pavé)
-  await page.getByText(name, { exact: false }).first().click({ timeout: 20_000 });
-  for (const digit of pin) await page.getByText(digit, { exact: true }).click();
-  await page.locator(".grid.grid-cols-3.gap-3 button").last().click();
+  // Identifiant, puis code PIN au clavier physique (le pavé tactile peut être mélangé,
+  // le clavier est accepté par l'écran de connexion), puis Entrée pour valider.
+  await page.fill("#login-username", username, { timeout: 20_000 });
+  await page.locator("#login-username").press("Enter");
+  for (const digit of pin) await page.keyboard.press(digit);
+  await page.keyboard.press("Enter");
+  await page.waitForURL((url) => !url.pathname.startsWith("/login"), { timeout: 20_000 });
   const tLogin = Date.now();
 
   // Écran utile du rôle (carte serveur, kanban cuisine, plan de salle, tableau de bord)

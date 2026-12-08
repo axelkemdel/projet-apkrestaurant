@@ -1,9 +1,10 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 import { Lock, LogOut, Wifi, WifiOff } from "lucide-react";
 import { useAuth } from "../store/auth";
 import { useSocketStatus } from "../lib/socket";
-import { lockSession, logout, IDLE_LOCK_MINUTES } from "../lib/session";
+import { autoLogoutApplies, lockSession, logout } from "../lib/session";
+import { LogoutConfirmationModal } from "./LogoutConfirmationModal";
 import { useTranslation } from "react-i18next";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 
@@ -22,6 +23,18 @@ export function AppHeader({
   const { t } = useTranslation();
   const user = useAuth((s) => s.user);
   const connected = useSocketStatus();
+  const [confirmLogout, setConfirmLogout] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  async function confirmAndLogout() {
+    setLoggingOut(true);
+    try {
+      await logout();
+    } finally {
+      setLoggingOut(false);
+      setConfirmLogout(false);
+    }
+  }
 
   return (
     <header
@@ -29,19 +42,21 @@ export function AppHeader({
         dark ? "border-b border-slate-800 bg-slate-950 text-slate-100" : "border-b border-slate-200 bg-white"
       }`}
     >
-      <span className="rounded-lg bg-brand-500 px-2 py-1 text-sm font-black tracking-tight text-white">
-        <span className="sm:hidden">R</span>
-        <span className="hidden sm:inline">RestoApp</span>
+      <span className="flex shrink-0 items-center gap-2">
+        <img src="/assets/logoresto.png" alt="Appresto" className="h-9 w-9 rounded-lg object-cover" />
+        <span className="hidden text-sm font-black tracking-tight sm:inline">
+          APP<span className="text-brand-500">RESTO</span>
+        </span>
       </span>
       <h1 className="truncate text-base font-semibold">{title}</h1>
       {user?.role === "ADMIN" && !hideNav && (
         <nav className="hidden gap-1 md:flex">
           {(
             [
-              ["/serveur", t("nav.floor")],
-              ["/cuisine", t("nav.kitchen")],
-              ["/caisse", t("nav.cashier")],
-              ["/admin", t("nav.admin")],
+              ["/pos/tables", t("nav.floor")],
+              ["/kds/kitchen", t("nav.kitchen")],
+              ["/cashier/checkout", t("nav.cashier")],
+              ["/admin/dashboard", t("nav.admin")],
             ] as const
           ).map(([to, label]) => (
             <NavLink
@@ -75,7 +90,7 @@ export function AppHeader({
         </span>
       )}
       <LanguageSwitcher dark={dark} />
-      {user && IDLE_LOCK_MINUTES[user.role] && (
+      {user && autoLogoutApplies(user.role) && (
         <button
           onClick={() => void lockSession()}
           className={`flex h-11 w-11 items-center justify-center rounded-lg ${dark ? "hover:bg-slate-800" : "hover:bg-slate-100"}`}
@@ -86,13 +101,20 @@ export function AppHeader({
         </button>
       )}
       <button
-        onClick={() => void logout()}
+        // Jamais de déconnexion directe : confirmation d'abord
+        onClick={() => setConfirmLogout(true)}
         className={`flex h-11 w-11 items-center justify-center rounded-lg ${dark ? "hover:bg-slate-800" : "hover:bg-slate-100"}`}
         aria-label={t("common.logout")}
         title={t("common.logout")}
       >
         <LogOut size={18} />
       </button>
+      <LogoutConfirmationModal
+        open={confirmLogout}
+        busy={loggingOut}
+        onCancel={() => setConfirmLogout(false)}
+        onConfirm={() => void confirmAndLogout()}
+      />
     </header>
   );
 }

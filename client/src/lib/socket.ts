@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { io, type Socket } from "socket.io-client";
 import { useAuth } from "../store/auth";
 import { currentLang } from "../i18n";
-import type { NewOrderPayload, Order, OrderStatus, Table } from "../types";
+import { refreshSession } from "./api";
+import type { NewOrderPayload, Order, OrderStatus, StaffAlert, Table } from "../types";
 
 interface ServerToClient {
   new_order: (order: Order) => void;
@@ -14,6 +15,10 @@ interface ServerToClient {
   }) => void;
   bill_updated: (event: { tableId: string | null; orderIds: string[]; remaining: number; closed: boolean }) => void;
   payment_recorded: (event: { paymentId: string; tableId: string | null; orderIds: string[]; amount: number; remaining: number; closed: boolean }) => void;
+  /** Client (QR code) : appel d'un serveur / demande d'addition, puis prise en compte */
+  server_alert: (alert: StaffAlert) => void;
+  request_bill: (alert: StaffAlert) => void;
+  table_alert_cleared: (event: { tableId: string; number: number; kind: "CALL" | "BILL" | "ALL" }) => void;
 }
 
 type AckResponse<T> = { ok: true; data: T } | { ok: false; error: string };
@@ -43,8 +48,17 @@ export function getSocket(): AppSocket {
     transports: ["websocket", "polling"],
     auth: (cb) => cb({ lang: currentLang() }),
   });
-  socket.on("connect_error", (err) => {
-    if (err.message === "Session expirée") useAuth.getState().expire();
+  // Jeton d'accès expiré (15 min) au moment d'une reconnexion : rafraîchissement puis nouvel
+  // essai, une fois par minute au plus ; sinon retour à l'écran de connexion
+  let lastRetry = 0;
+  socket.on("connect_error", async (err) => {
+    if (err.message !== "Session expirée") return;
+    const { user, locked } = useAuth.getState();
+    if (user && !locked && Date.now() - lastRetry > 60_000) {
+      lastRetry = Date.now();
+      if (await refreshSession()) return void socket?.connect();
+    }
+    useAuth.getState().expire();
   });
   // Déconnexion forcée par le serveur (PIN réinitialisé, compte désactivé…) : on retente
   // une connexion ; si la session a été révoquée, connect_error ramène à l'écran de connexion.

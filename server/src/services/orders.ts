@@ -1,14 +1,28 @@
 import { z } from "zod";
-import type { OrderStatus, Prisma } from "@prisma/client";
+import type { OrderSource, OrderStatus, Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
 import { HttpError } from "../lib/errors.js";
 import { audit, type Actor } from "../lib/audit.js";
-import { idSchema } from "../lib/security.js";
+import { MAX_AMOUNT, idSchema } from "../lib/security.js";
 import { normalizeOptions, QUICK_NOTES } from "../lib/menuOptions.js";
 
 // ---------------------------------------------------------------------------
 // Validation des entrées
 // ---------------------------------------------------------------------------
+
+/** Ligne de commande : identifiants et choix uniquement, jamais de prix. */
+export const orderLineSchema = z
+  .object({
+    menuItemId: idSchema,
+    quantity: z.number().int().min(1).max(50),
+    notes: z.string().max(200).optional(),
+    quickNotes: z.array(z.enum(QUICK_NOTES)).max(QUICK_NOTES.length).default([]),
+    // Valeurs de référence (françaises) des options choisies
+    cooking: z.string().max(40).optional(),
+    side: z.string().max(40).optional(),
+    extras: z.array(z.string().max(40)).max(10).default([]),
+  })
+  .strict();
 
 export const createOrderSchema = z
   .object({
@@ -17,21 +31,7 @@ export const createOrderSchema = z
     customerNote: z.string().max(300).optional(),
     /** Langue dans laquelle la commande a été prise (interface du serveur / client). */
     language: z.enum(["FR", "EN"]).default("FR"),
-    items: z
-      .array(
-        z.object({
-          menuItemId: idSchema,
-          quantity: z.number().int().min(1).max(50),
-          notes: z.string().max(200).optional(),
-          quickNotes: z.array(z.enum(QUICK_NOTES)).max(QUICK_NOTES.length).default([]),
-          // Valeurs de référence (françaises) des options choisies
-          cooking: z.string().max(40).optional(),
-          side: z.string().max(40).optional(),
-          extras: z.array(z.string().max(40)).max(10).default([]),
-        }).strict(),
-      )
-      .min(1, "validation.emptyOrder")
-      .max(100),
+    items: z.array(orderLineSchema).min(1, "validation.emptyOrder").max(100),
   })
   .strict()
   .refine((o) => o.type !== "DINE_IN" || o.tableId, {
@@ -86,13 +86,18 @@ export function listOpenOrdersForTable(tableId: string) {
  * cette table (c'est ce que la cuisine doit préparer) ; l'addition en caisse
  * regroupe tous les bons non soldés de la table.
  */
-export async function createOrder(raw: unknown, serverId: string): Promise<OrderWithRelations> {
+export async function createOrder(
+  raw: unknown,
+  serverId: string | null,
+  source: OrderSource = "STAFF",
+): Promise<OrderWithRelations> {
   const input = createOrderSchema.parse(raw);
 
   return prisma.$transaction(async (tx) => {
     if (input.tableId) {
-      const table = await tx.table.findUnique({ where: { id: input.tableId } });
-      if (!table) throw new HttpError(404, "table.notFound");
+      // Même verrou que l'encaissement : un bon ne peut pas se glisser pendant la clôture de l'addition
+      const table = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Table" WHERE id = ${input.tableId} FOR UPDATE`;
+      if (!table.length) throw new HttpError(404, "table.notFound");
     }
 
     const ids = [...new Set(input.items.map((i) => i.menuItemId))];
@@ -141,12 +146,15 @@ export async function createOrder(raw: unknown, serverId: string): Promise<Order
     });
 
     const totalAmount = lines.reduce((sum, l) => sum + l.unitPrice * l.quantity, 0);
+    // Colonnes INT (32 bits) : un total aberrant est refusé proprement plutôt que de faire échouer la base
+    if (totalAmount > MAX_AMOUNT) throw new HttpError(400, "validation.amountTooLarge");
 
     const order = await tx.order.create({
       data: {
         type: input.type,
         tableId: input.type === "DINE_IN" ? input.tableId : null,
         serverId,
+        source,
         customerNote: input.customerNote?.trim() || null,
         language: input.language,
         totalAmount,
@@ -193,6 +201,9 @@ export async function updateOrderStatus(orderId: string, raw: unknown, actor: Ac
     }
 
     if (status === "CANCELLED") {
+      // Verrou partagé avec l'encaissement (table, sinon bon) : pas d'annulation pendant un paiement
+      if (current.tableId) await tx.$queryRaw`SELECT id FROM "Table" WHERE id = ${current.tableId} FOR UPDATE`;
+      else await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId} FOR UPDATE`;
       const settled = await tx.order.count({
         where: { id: orderId, OR: [{ payments: { some: {} } }, { discounts: { some: {} } }] },
       });

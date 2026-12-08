@@ -1,5 +1,6 @@
 import { Router } from "express";
-import { actorOf, requireAuth } from "../lib/auth.js";
+import { actorOf } from "../lib/auth.js";
+import { requireAuth } from "../middleware/requireRole.js";
 import { validateIdParams } from "../lib/security.js";
 import { listAuditLogs } from "../services/auditLogs.js";
 import { imageUpload } from "../lib/uploads.js";
@@ -14,15 +15,17 @@ import {
   updateCategory,
   updateMenuItem,
 } from "../services/adminMenu.js";
-import { createUser, listUsers, resetPin, updateUser } from "../services/adminUsers.js";
-import { broadcastMenuUpdated, disconnectUser } from "../realtime.js";
+import { createUser, createUserSchema, listUsers, resetPin, updateUser, updateUserSchema } from "../services/adminUsers.js";
+import { validateBody } from "../middleware/validateZod.js";
+import { createTable, deleteTable, listAdminTables, listReviews, regenerateQr, updateTable } from "../services/adminTables.js";
+import { broadcastMenuUpdated, broadcastTable, disconnectTableCustomers, disconnectSession, disconnectUser } from "../realtime.js";
 import { clearLoginFailures } from "./auth.js";
 
 export const adminRouter = Router();
 validateIdParams(adminRouter, "id");
 
 // Tout le back-office est réservé au gérant
-adminRouter.use(requireAuth("ADMIN"));
+adminRouter.use(...requireAuth("ADMIN"));
 
 const id = (v: unknown) => String(v);
 /** `imageUpload` déclare deux champs (`image`, `thumbnail`) : `req.files` est un objet, pas un tableau. */
@@ -71,7 +74,7 @@ adminRouter.put("/menu/:id", imageUpload, async (req, res) => {
 
 /** Rupture de stock : bascule (ou fixe via { isAvailable }) et notifie les tablettes. */
 adminRouter.patch("/menu/:id/toggle-availability", async (req, res) => {
-  const item = await setAvailability(id(req.params.id), req.body);
+  const item = await setAvailability(id(req.params.id), req.body, actorOf(req));
   broadcastMenuUpdated({ action: "availability", item: menuEvent(item) });
   res.json(item);
 });
@@ -83,19 +86,19 @@ adminRouter.delete("/menu/:id", async (req, res) => {
 });
 
 adminRouter.post("/categories", async (req, res) => {
-  const category = await createCategory(req.body);
+  const category = await createCategory(req.body, actorOf(req));
   broadcastMenuUpdated({ action: "categories" });
   res.status(201).json(category);
 });
 
 adminRouter.put("/categories/:id", async (req, res) => {
-  const category = await updateCategory(id(req.params.id), req.body);
+  const category = await updateCategory(id(req.params.id), req.body, actorOf(req));
   broadcastMenuUpdated({ action: "categories" });
   res.json(category);
 });
 
 adminRouter.delete("/categories/:id", async (req, res) => {
-  await deleteCategory(id(req.params.id));
+  await deleteCategory(id(req.params.id), actorOf(req));
   broadcastMenuUpdated({ action: "categories" });
   res.status(204).end();
 });
@@ -107,11 +110,11 @@ adminRouter.get("/users", async (_req, res) => {
 });
 
 /** Création d'un profil ; le PIN (saisi ou généré) est renvoyé une seule fois. */
-adminRouter.post("/users", async (req, res) => {
+adminRouter.post("/users", validateBody(createUserSchema), async (req, res) => {
   res.status(201).json(await createUser(req.body, actorOf(req)));
 });
 
-adminRouter.put("/users/:id", async (req, res) => {
+adminRouter.put("/users/:id", validateBody(updateUserSchema), async (req, res) => {
   const { user, revoked } = await updateUser(id(req.params.id), req.body, actorOf(req));
   if (revoked) disconnectUser(user.id);
   res.json(user);
@@ -119,10 +122,48 @@ adminRouter.put("/users/:id", async (req, res) => {
 
 /** Réinitialise le PIN ({ pin } ou généré) ; renvoyé une seule fois, sessions de l'employé fermées. */
 adminRouter.put("/users/:id/pin", async (req, res) => {
-  const { user, pin, revoked } = await resetPin(id(req.params.id), req.body, actorOf(req));
-  clearLoginFailures(user.name);
+  const { user, pin, revoked, revokedSessionIds } = await resetPin(id(req.params.id), req.body, actorOf(req), req.sessionId);
+  clearLoginFailures(user.username);
   if (revoked) disconnectUser(user.id);
+  revokedSessionIds.forEach(disconnectSession);
   res.json({ user, pin });
+});
+
+// --- Plan de salle & QR codes -----------------------------------------------
+
+adminRouter.get("/tables", async (_req, res) => {
+  res.json(await listAdminTables());
+});
+
+adminRouter.post("/tables", async (req, res) => {
+  const table = await createTable(req.body, actorOf(req));
+  broadcastTable(table);
+  res.status(201).json(table);
+});
+
+adminRouter.put("/tables/:id", async (req, res) => {
+  const table = await updateTable(id(req.params.id), req.body, actorOf(req));
+  broadcastTable(table);
+  res.json(table);
+});
+
+adminRouter.delete("/tables/:id", async (req, res) => {
+  const table = await deleteTable(id(req.params.id), actorOf(req));
+  broadcastTable(table);
+  res.status(204).end();
+});
+
+/** Nouveau QR code pour la table : l'ancien est invalidé, les clients connectés avec lui sont déconnectés. */
+adminRouter.post("/tables/:id/regenerate-qr", async (req, res) => {
+  const table = await regenerateQr(id(req.params.id), actorOf(req));
+  disconnectTableCustomers(table.id);
+  res.json(table);
+});
+
+// --- Avis clients (portail QR) -----------------------------------------------
+
+adminRouter.get("/reviews", async (req, res) => {
+  res.json(await listReviews(req.query));
 });
 
 // --- Journal d'audit (lecture seule : aucune route de modification ou suppression) ---
