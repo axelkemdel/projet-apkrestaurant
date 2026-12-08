@@ -120,7 +120,7 @@ adminRouter.put("/users/:id", async (req, res) => {
 /** Réinitialise le PIN ({ pin } ou généré) ; renvoyé une seule fois, sessions de l'employé fermées. */
 adminRouter.put("/users/:id/pin", async (req, res) => {
   const { user, pin, revoked } = await resetPin(id(req.params.id), req.body, actorOf(req));
-  clearLoginFailures(user.id);
+  clearLoginFailures(user.name);
   if (revoked) disconnectUser(user.id);
   res.json({ user, pin });
 });

@@ -205,6 +205,8 @@ export const fr = {
     changeProfile: "← Changer de profil",
     hello: "Bonjour {{name}}, entrez votre code",
     whoAreYou: "Qui êtes-vous ?",
+    namePlaceholder: "Votre nom",
+    continue: "Continuer",
   },
   menuAdmin: {
     add: "Ajouter",

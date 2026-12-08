@@ -60,12 +60,12 @@ export function IdleLock() {
           </motion.div>
         )}
       </AnimatePresence>
-      <AnimatePresence>{locked && user && <LockScreen name={user.name} userId={user.id} />}</AnimatePresence>
+      <AnimatePresence>{locked && user && <LockScreen name={user.name} />}</AnimatePresence>
     </>
   );
 }
 
-function LockScreen({ name, userId }: { name: string; userId: string }) {
+function LockScreen({ name }: { name: string }) {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -74,7 +74,7 @@ function LockScreen({ name, userId }: { name: string; userId: string }) {
     setLoading(true);
     setError(null);
     try {
-      await loginWithPin(userId, pin);
+      await loginWithPin(name, pin);
       return true;
     } catch (e) {
       setError((e as Error).message);

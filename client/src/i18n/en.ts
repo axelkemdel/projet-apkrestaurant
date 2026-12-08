@@ -206,6 +206,8 @@ export const en: Translation = {
     changeProfile: "← Change profile",
     hello: "Hello {{name}}, enter your code",
     whoAreYou: "Who are you?",
+    namePlaceholder: "Your name",
+    continue: "Continue",
   },
   menuAdmin: {
     add: "Add",

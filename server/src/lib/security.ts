@@ -69,19 +69,26 @@ export function applySecurity(app: Express) {
 // Anti force brute sur le code PIN
 // ---------------------------------------------------------------------------
 
-/** Clé par profil : 5 PIN erronés sur un même employé → profil bloqué 5 min, quelle que soit la tablette. */
-export const pinKey = (userId: string) => `pin:${userId}`;
+/**
+ * Normalise le nom saisi à l'écran de connexion (espaces superflus, casse) pour que
+ * le verrouillage anti-force-brute et la recherche en base visent le même profil,
+ * quelle que soit la façon dont le nom est tapé.
+ */
+export const normalizeLoginName = (name: string) => name.trim().toLowerCase().slice(0, 64);
 
-export function createLoginLimiters(onLocked: (userId: string, ip: string | null) => void) {
+/** Clé par profil : 5 PIN erronés sur un même employé → profil bloqué 5 min, quelle que soit la tablette. */
+export const pinKey = (name: string) => `pin:${normalizeLoginName(name)}`;
+
+export function createLoginLimiters(onLocked: (name: string, ip: string | null) => void) {
   const perProfile = rateLimit({
     windowMs: 5 * 60_000,
     limit: 5,
     skipSuccessfulRequests: true,
     standardHeaders: "draft-8",
     legacyHeaders: false,
-    keyGenerator: (req) => pinKey(String(req.body?.userId ?? "").slice(0, 64)),
+    keyGenerator: (req) => pinKey(String(req.body?.name ?? "")),
     handler: (req, res, _next, options) => {
-      onLocked(String(req.body?.userId ?? ""), req.ip ?? null);
+      onLocked(String(req.body?.name ?? ""), req.ip ?? null);
       sendError(req, res, options.statusCode, "auth.tooManyPinProfile");
     },
   });

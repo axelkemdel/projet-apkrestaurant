@@ -64,6 +64,7 @@ const fr = {
   "users.notFound": "Employé introuvable",
   "users.cannotRemoveOwnAdmin": "Vous ne pouvez pas retirer votre propre accès gérant",
   "users.lastAdmin": "Il doit rester au moins un gérant actif",
+  "users.nameTaken": "Ce nom est déjà utilisé par un autre employé actif",
   // Validation (messages Zod personnalisés)
   "validation.emptyOrder": "La commande est vide",
   "validation.tableRequired": "Une table est requise pour une commande sur place",
@@ -134,6 +135,7 @@ const en: Record<MessageKey, string> = {
   "users.notFound": "Staff member not found",
   "users.cannotRemoveOwnAdmin": "You cannot remove your own manager access",
   "users.lastAdmin": "At least one active manager must remain",
+  "users.nameTaken": "This name is already used by another active staff member",
   "validation.emptyOrder": "The order is empty",
   "validation.tableRequired": "A table is required for a dine-in order",
   "validation.nameRequired": "Name required",

@@ -33,8 +33,8 @@ export async function restoreSession() {
   }
 }
 
-export async function loginWithPin(userId: string, pin: string) {
-  const { user } = await api<{ user: User }>("/auth/login", { method: "POST", body: JSON.stringify({ userId, pin }) });
+export async function loginWithPin(name: string, pin: string) {
+  const { user } = await api<{ user: User }>("/auth/login", { method: "POST", body: JSON.stringify({ name, pin }) });
   useAuth.getState().setSession(user);
   connectSocket();
   return user;
