@@ -10,6 +10,7 @@
  * dates et corps JSON → refusées par la validation ; texte « SQL » enregistré tel quel
  * (requêtes paramétrées) ; base intacte à la fin.
  */
+import { request as httpRequest } from "node:http";
 import { PrismaClient } from "@prisma/client";
 import "dotenv/config";
 import { finishLogin } from "./lib/mfa.mjs";
@@ -30,19 +31,32 @@ async function login(username, pin) {
   if (done.r.status !== 200) throw new Error(`login ${username} → ${done.r.status}`);
   return done.cookie;
 }
-/** Requête brute : `path` est envoyé tel quel (pas de normalisation par fetch des %XX invalides). */
-async function raw(path, { cookie, method = "GET", body } = {}) {
-  const r = await fetch(`${BASE}${path}`, {
-    method,
-    headers: { "content-type": "application/json", ...(cookie && { cookie }) },
-    body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
+/**
+ * Requête brute : `path` part EXACTEMENT tel quel (node:http). fetch normaliserait l'adresse
+ * (« %2e%2e » → « .. » résolu) et ne testerait pas ce qu'un attaquant envoie réellement.
+ */
+function raw(path, { cookie, method = "GET", body } = {}) {
+  const payload = body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body);
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(
+      { host: "localhost", port: 4000, path, method, headers: { "content-type": "application/json", ...(cookie && { cookie }), ...(payload && { "content-length": Buffer.byteLength(payload) }) } },
+      (res) => {
+        let text = "";
+        res.setEncoding("utf8");
+        res.on("data", (c) => (text += c));
+        res.on("end", () => {
+          let json = null;
+          try {
+            json = JSON.parse(text);
+          } catch {}
+          resolve({ s: res.statusCode, json, text, type: res.headers["content-type"] ?? "" });
+        });
+      },
+    );
+    req.on("error", reject);
+    if (payload) req.write(payload);
+    req.end();
   });
-  const text = await r.text();
-  let json = null;
-  try {
-    json = JSON.parse(text);
-  } catch {}
-  return { s: r.status, json, text, type: r.headers.get("content-type") ?? "" };
 }
 const clientError = (r) => r.s >= 400 && r.s < 500;
 
@@ -60,7 +74,9 @@ const nul = await raw("/api/tables/abc%00def/orders", { cookie: K });
 ok(nul.s === 400, `octet nul dans l'identifiant → 400 (${nul.s})`);
 for (const p of ["/uploads/%2e%2e/%2e%2e/.env", "/uploads/..%2f..%2fpackage.json", "/uploads/%2e%2e%2f%2e%2e%2fsrc%2findex.ts", "/uploads/dishes/%00.png", "/uploads/%E0%A4%A"]) {
   const r = await raw(p);
-  ok(r.s !== 200 && r.s < 500 && !/DATABASE_URL|JWT_SECRET|"workspaces"|import express/.test(r.text), `${p} → ${r.s}, aucun fichier hors des images`);
+  // 200 admis seulement pour la page d'accueil de l'interface (adresse inconnue), jamais un autre fichier
+  const spaPage = r.s === 200 && r.type.includes("text/html") && r.text.includes('id="root"');
+  ok((r.s !== 200 || spaPage) && r.s < 500 && !/DATABASE_URL|JWT_SECRET|"workspaces"|import express/.test(r.text), `${p} → ${r.s}${spaPage ? " (page de l'interface)" : ""}, aucun fichier hors des images`);
 }
 const unknownApi = await raw("/api/does-not-exist");
 ok(unknownApi.s === 404 && unknownApi.json?.code === "http.notFound", "route d'API inconnue → 404 JSON");
@@ -104,7 +120,7 @@ for (const [path, label] of injectedQueries) {
 const idInjection = await raw(`/api/tables/${encodeURIComponent("1' OR '1'='1")}/orders`, { cookie: K });
 ok(idInjection.s === 400 && idInjection.json?.code === "http.invalidId", "identifiant piégé dans l'URL → 400 « Identifiant invalide »");
 const qrInjection = await raw(`/api/public/table/${encodeURIComponent("' OR 1=1 --")}`);
-ok(qrInjection.s === 400, `jeton QR piégé → 400 (${qrInjection.s})`);
+ok(qrInjection.s === 404 && qrInjection.json?.code === "portal.invalidQr", `jeton QR piégé → « QR code invalide » (${qrInjection.s})`);
 const statusInjection = await raw("/api/orders/abc/status", { cookie: K, method: "PATCH", body: { status: { not: "PAID" } } });
 ok(clientError(statusInjection), `statut-objet dans un corps JSON → refusé (${statusInjection.s})`);
 

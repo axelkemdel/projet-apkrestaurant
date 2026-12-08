@@ -40,15 +40,16 @@ export const loginKey = (username: unknown) =>
  * Message identique dans tous les cas : il ne révèle pas si l'identifiant existe.
  * Le gérant lève le blocage en réinitialisant le PIN de l'employé.
  */
-export function createLoginLimiters(onAccountLocked: (req: Request) => void) {
+export function createLoginLimiters(onAccountLocked: (req: Request) => Promise<void>) {
   const perAccount = rateLimit({
     ...common,
     windowMs: LOGIN_WINDOW_MS,
     limit: env.loginMaxAttemptsAccount,
     skipSuccessfulRequests: true,
     keyGenerator: (req) => loginKey(req.body?.username),
-    handler: (req, res, _next, options) => {
-      onAccountLocked(req);
+    // Blocage écrit au journal AVANT la réponse : jamais de verrouillage sans trace
+    handler: async (req, res, _next, options) => {
+      await onAccountLocked(req);
       sendError(req, res, options.statusCode, "auth.tooManyAttempts");
     },
   });
@@ -58,8 +59,9 @@ export function createLoginLimiters(onAccountLocked: (req: Request) => void) {
     limit: env.loginMaxAttemptsAccountDaily,
     skipSuccessfulRequests: true,
     keyGenerator: (req) => `daily:${loginKey(req.body?.username)}`,
-    handler: (req, res, _next, options) => {
-      onAccountLocked(req);
+    // Blocage écrit au journal AVANT la réponse : jamais de verrouillage sans trace
+    handler: async (req, res, _next, options) => {
+      await onAccountLocked(req);
       sendError(req, res, options.statusCode, "auth.tooManyAttempts");
     },
   });
