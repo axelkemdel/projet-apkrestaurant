@@ -379,12 +379,10 @@ export const fr = {
   login: {
     clearUsername: "Effacer l'identifiant",
     closedRegistration: "Inscription fermée : les comptes sont créés par le gérant.",
-    forgetRecent: "Oublier",
     forgot: "Code oublié ? Adressez-vous au gérant.",
     network: "Serveur injoignable : vérifiez le Wi-Fi puis réessayez.",
     pin: "Code PIN",
     pinRequired: "Saisissez votre code PIN ({{min}} à {{max}} chiffres)",
-    recent: "Déjà utilisés sur cet appareil",
     secure: "Connexion chiffrée · déconnexion après 5 min d'inactivité",
     shuffle: "Clavier mélangé",
     shuffleHint: "Les touches changent de place à chaque essai, contre les regards indiscrets",
