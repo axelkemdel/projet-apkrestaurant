@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { Ban, BadgePercent, KeyRound, LogIn, LogOut, Loader2, Lock, QrCode, RefreshCw, ShieldAlert, ShieldX, ShieldCheck, Tag, Trash2, UserCog, UserPlus, UtensilsCrossed } from "lucide-react";
+import { Ban, BadgePercent, KeyRound, Smartphone, LogIn, LogOut, Loader2, Lock, QrCode, RefreshCw, ShieldAlert, ShieldX, ShieldCheck, Tag, Trash2, UserCog, UserPlus, UtensilsCrossed } from "lucide-react";
 import { api } from "../../lib/api";
 import { formatDateTime, formatPrice } from "../../lib/format";
 import { useTranslation } from "react-i18next";
@@ -29,6 +29,10 @@ const ACTIONS: Record<AuditAction, { Icon: typeof Ban; tone: string }> = {
   MENU_ITEM_UPDATED: { Icon: UtensilsCrossed, tone: "bg-slate-100 text-slate-700" },
   MENU_CATEGORY_CHANGED: { Icon: UtensilsCrossed, tone: "bg-slate-100 text-slate-700" },
   TABLE_CHANGED: { Icon: QrCode, tone: "bg-slate-100 text-slate-700" },
+  MFA_ENROLLED: { Icon: Smartphone, tone: "bg-emerald-50 text-emerald-700" },
+  MFA_FAILED: { Icon: ShieldX, tone: "bg-amber-50 text-amber-800" },
+  MFA_RECOVERY_USED: { Icon: KeyRound, tone: "bg-amber-50 text-amber-800" },
+  MFA_RESET: { Icon: ShieldAlert, tone: "bg-red-50 text-red-700" },
 };
 
 const FIELDS = ["capacity", "categoryId", "descriptionEn", "descriptionFr", "imageUrl", "isArchived", "isAvailable", "nameEn", "nameFr", "number", "options", "order", "station", "zone"] as const;
@@ -130,6 +134,14 @@ function describe(e: AuditLogEntry, t: TFunction, lang: Lang): string {
       const fields = changedFields(d.changes, t);
       return t("audit.desc.categoryChanged", { name: lang === "en" ? s(d.nameEn) : s(d.nameFr), op: opName(d.op, t), fields: fields && `${lang === "fr" ? " : " : ": "}${fields}` });
     }
+    case "MFA_ENROLLED":
+      return t("audit.desc.mfaEnrolled", { username: s(d.username), device: device(d.userAgent) });
+    case "MFA_FAILED":
+      return t("audit.desc.mfaFailed", { device: device(d.userAgent) });
+    case "MFA_RECOVERY_USED":
+      return t("audit.desc.mfaRecoveryUsed", { username: s(d.username), remaining: n(d.remaining) });
+    case "MFA_RESET":
+      return t(d.by === "maintenance_script" ? "audit.desc.mfaResetScript" : "audit.desc.mfaReset", { name: s(d.name) });
     case "TABLE_CHANGED": {
       const fields = changedFields(d.changes, t);
       return t("audit.desc.tableChanged", { table: s(d.table), op: opName(d.op, t), fields: fields && `${lang === "fr" ? " : " : ": "}${fields}` });

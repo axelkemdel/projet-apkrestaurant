@@ -1,4 +1,4 @@
-import { Router, type Request, type RequestHandler } from "express";
+import { Router, type Request, type RequestHandler, type Response } from "express";
 import { prisma } from "../lib/prisma.js";
 import { env } from "../lib/env.js";
 import { HttpError } from "../lib/errors.js";
@@ -13,11 +13,24 @@ import {
   sessionIdOf,
   type AuthUser,
 } from "../lib/auth.js";
-import { createLoginLimiters, loginKey, refreshLimiter } from "../middleware/rateLimiter.js";
+import { createLoginLimiters, createMfaLimiters, loginKey, refreshLimiter } from "../middleware/rateLimiter.js";
 import { validateBody } from "../middleware/validateZod.js";
 import { auditEvent, auditLogger, userAgentOf } from "../middleware/auditLogger.js";
 import { loginSchema, verifyCredentials } from "../services/authService.js";
 import { disconnectSession } from "../realtime.js";
+import {
+  challengeSubject,
+  clearChallenge,
+  codeSchema,
+  confirmEnrollment,
+  isTrustedDevice,
+  issueChallenge,
+  readChallenge,
+  requiresMfa,
+  startEnrollment,
+  trustDevice,
+  verifySecondFactor,
+} from "../services/mfa.js";
 
 /**
  * Authentification. Aucune route d'inscription : les comptes sont créés uniquement par
@@ -63,11 +76,78 @@ authRouter.post("/login", limiters.perIp, limiters.perAccount, limiters.perAccou
     await padResponse();
     throw new HttpError(401, "auth.invalidCredentials");
   }
-  const session = await createSession(res, result.user, { ip: req.ip ?? null, userAgent: userAgentOf(req) });
-  void auditEvent(req, "LOGIN_SUCCESS", { username: result.user.username, sessionId: session.id, userAgent: userAgentOf(req) ?? null }, result.user.id);
-  const { id, name, username, role } = result.user;
+  // Gérant : second facteur (code TOTP), sauf sur un appareil de confiance (code validé il y a moins de 12 h)
+  let mfa: "trusted_device" | undefined;
+  if (requiresMfa(result.user.role)) {
+    if (await isTrustedDevice(req, result.user)) {
+      mfa = "trusted_device";
+    } else {
+      const stage = result.user.totpEnabledAt ? "verify" : "enroll";
+      issueChallenge(res, result.user, stage);
+      await padResponse();
+      return void res.json({ mfa: stage });
+    }
+  }
+  const user = await openSession(req, res, result.user, mfa ? { mfa } : {});
   await padResponse();
-  res.json({ user: { id, name, username, role } satisfies AuthUser });
+  res.json({ user });
+});
+
+/** Ouvre la session (cookies) et trace la connexion réussie. */
+async function openSession(
+  req: Request,
+  res: Response,
+  user: { id: string; name: string; username: string; role: AuthUser["role"]; sessionVersion: number },
+  details: Record<string, string | number>,
+): Promise<AuthUser> {
+  const session = await createSession(res, user, { ip: req.ip ?? null, userAgent: userAgentOf(req) });
+  void auditEvent(req, "LOGIN_SUCCESS", { username: user.username, sessionId: session.id, userAgent: userAgentOf(req) ?? null, ...details }, user.id);
+  const { id, name, username, role } = user;
+  return { id, name, username, role };
+}
+
+// ---------------------------------------------------------------------------
+// Double authentification des gérants (après un PIN correct, cookie de défi requis)
+// ---------------------------------------------------------------------------
+
+const mfaLimiters = createMfaLimiters(challengeSubject);
+const deviceMeta = (req: Request) => ({ ip: req.ip ?? null, userAgent: userAgentOf(req) });
+
+/** Activation, étape 1 : nouveau secret, à scanner (QR code) ou saisir dans l'application. */
+authRouter.post("/mfa/enroll/start", mfaLimiters.perIp, async (req, res) => {
+  const user = await readChallenge(req, "enroll");
+  res.json(await startEnrollment(user));
+});
+
+/** Activation, étape 2 : premier code valide → activée, codes de secours (une seule fois), session ouverte. */
+authRouter.post("/mfa/enroll/confirm", mfaLimiters.perIp, mfaLimiters.perAccount, validateBody(codeSchema), async (req, res) => {
+  const user = await readChallenge(req, "enroll");
+  const recoveryCodes = await confirmEnrollment(user, (req.body as { code: string }).code);
+  if (!recoveryCodes) {
+    void auditEvent(req, "MFA_FAILED", { stage: "enroll", userAgent: userAgentOf(req) ?? null }, user.id);
+    throw new HttpError(401, "mfa.invalidCode");
+  }
+  void auditEvent(req, "MFA_ENROLLED", { username: user.username, userAgent: userAgentOf(req) ?? null }, user.id);
+  clearChallenge(res);
+  await trustDevice(res, user, deviceMeta(req));
+  res.json({ user: await openSession(req, res, user, { mfa: "enrolled" }), recoveryCodes });
+});
+
+/** Connexion d'un gérant : code de l'application ou code de secours. */
+authRouter.post("/mfa/verify", mfaLimiters.perIp, mfaLimiters.perAccount, validateBody(codeSchema), async (req, res) => {
+  const user = await readChallenge(req, "verify");
+  const outcome = await verifySecondFactor(user, (req.body as { code: string }).code);
+  if (!outcome.ok) {
+    void auditEvent(req, "MFA_FAILED", { stage: "verify", userAgent: userAgentOf(req) ?? null }, user.id);
+    throw new HttpError(401, "mfa.invalidCode");
+  }
+  if (outcome.method === "recovery") {
+    void auditEvent(req, "MFA_RECOVERY_USED", { username: user.username, remaining: outcome.remaining }, user.id);
+  }
+  clearChallenge(res);
+  await trustDevice(res, user, deviceMeta(req));
+  const sessionUser = await openSession(req, res, user, { mfa: outcome.method });
+  res.json({ user: sessionUser, ...(outcome.method === "recovery" && { recoveryCodesLeft: outcome.remaining }) });
 });
 
 /** Jeton de rafraîchissement rejoué : session révoquée (fait par refreshSession), temps réel coupé, alerte au journal. */

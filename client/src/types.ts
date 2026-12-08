@@ -302,6 +302,8 @@ export interface StaffUser {
   isActive: boolean;
   lastLoginAt: string | null;
   createdAt: string;
+  /** Double authentification activée (gérants) ; null : à activer à la prochaine connexion */
+  totpEnabledAt?: string | null;
 }
 
 export type AuditAction =
@@ -323,7 +325,11 @@ export type AuditAction =
   | "ACCESS_DENIED"
   | "MENU_ITEM_UPDATED"
   | "MENU_CATEGORY_CHANGED"
-  | "TABLE_CHANGED";
+  | "TABLE_CHANGED"
+  | "MFA_ENROLLED"
+  | "MFA_FAILED"
+  | "MFA_RECOVERY_USED"
+  | "MFA_RESET";
 
 export interface AuditLogEntry {
   id: string;

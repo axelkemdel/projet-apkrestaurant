@@ -12,6 +12,7 @@
  */
 import { PrismaClient } from "@prisma/client";
 import "dotenv/config";
+import { finishLogin } from "./lib/mfa.mjs";
 
 const BASE = "http://localhost:4000";
 const API = `${BASE}/api`;
@@ -26,7 +27,9 @@ async function login(username, pin, device) {
     body: JSON.stringify({ username, pin }),
   });
   if (r.status !== 200) throw new Error(`login ${username} → ${r.status}`);
-  return cookiesOf(r);
+  const done = await finishLogin({ r, body: await r.json().catch(() => ({})) }, username, pin, device ? { "x-forwarded-for": device } : {});
+  if (done.r.status !== 200) throw new Error(`login ${username} (double authentification) → ${done.r.status}`);
+  return done.cookie;
 }
 async function call(cookie, path, body, method, headers = {}) {
   const r = await fetch(`${API}${path}`, {

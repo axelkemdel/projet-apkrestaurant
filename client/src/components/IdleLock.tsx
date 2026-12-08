@@ -30,7 +30,9 @@ function LockScreen({ name, username }: { name: string; username: string }) {
     setLoading(true);
     setError(null);
     try {
-      await loginWithCredentials(username, pin);
+      const outcome = await loginWithCredentials(username, pin);
+      // Gérant : code de double authentification demandé (appareil de confiance expiré)
+      if ("mfa" in outcome) useAuth.getState().requireMfa(outcome.mfa);
     } catch (e) {
       setError((e as Error).message);
       setPin("");

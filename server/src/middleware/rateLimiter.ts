@@ -72,6 +72,31 @@ export function createLoginLimiters(onAccountLocked: (req: Request) => void) {
   return { perAccount, perAccountDaily, perIp };
 }
 
+/**
+ * Double authentification : 5 codes erronés / 5 min par compte (identifié par le cookie
+ * de défi), 10 par appareil. Un code TOTP a 10^6 valeurs et change toutes les 30 s :
+ * avec ces seuils, deviner un code demanderait des années.
+ */
+export function createMfaLimiters(accountOf: (req: Request) => string) {
+  const perAccount = rateLimit({
+    ...common,
+    windowMs: LOGIN_WINDOW_MS,
+    limit: env.loginMaxAttemptsAccount,
+    skipSuccessfulRequests: true,
+    keyGenerator: (req) => `mfa:${accountOf(req)}`,
+    handler: (req, res, _next, options) => sendError(req, res, options.statusCode, "auth.tooManyAttempts"),
+  });
+  const perIp = rateLimit({
+    ...common,
+    windowMs: LOGIN_WINDOW_MS,
+    limit: env.loginMaxAttemptsIp,
+    skipSuccessfulRequests: true,
+    keyGenerator: (req) => `mfa-ip:${ip(req)}`,
+    handler: (req, res, _next, options) => sendError(req, res, options.statusCode, "auth.tooManyAttempts"),
+  });
+  return { perAccount, perIp };
+}
+
 /** Rafraîchissement de session : largement suffisant pour un usage normal (1 / 15 min par écran). */
 export const refreshLimiter: RequestHandler = rateLimit({
   ...common,

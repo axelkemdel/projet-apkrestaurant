@@ -18,6 +18,7 @@
     "start:prod": "npm run start:prod -w server",
     "db:deploy": "npm run db:deploy -w server",
     "pins:reset": "npm run pins:reset -w server --",
+    "totp:reset": "npm run totp:reset -w server --",
     "keystore:create": "bash client/scripts/create-keystore.sh",
     "apk:release": "npm run cap:release -w client",
     "test:perf": "node server/tests/perf-throttle.e2e.mjs"

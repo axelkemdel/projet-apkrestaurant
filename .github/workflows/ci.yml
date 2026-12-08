@@ -37,3 +37,64 @@ jobs:
 
       - name: Build de production
         run: npm run build
+
+  # Tests de bout en bout (API réelle + PostgreSQL) : chaque scénario sur une base de démo
+  # fraîche et une API redémarrée (les compteurs anti force brute sont en mémoire).
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: resto
+          POSTGRES_PASSWORD: resto
+          POSTGRES_DB: restoapp
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U resto"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Dépendances
+        run: npm ci
+
+      - name: Configuration de test
+        working-directory: server
+        run: |
+          cp .env.example .env
+          SECRET=$(node -e "console.log(require('crypto').randomBytes(48).toString('hex'))")
+          sed -i "s|^JWT_SECRET=.*|JWT_SECRET=\"$SECRET\"|" .env
+          npx prisma generate
+          npx prisma migrate deploy
+
+      - name: Interface compilée (servie par l'API)
+        run: npm run build -w client
+
+      - name: Scénarios de bout en bout
+        working-directory: server
+        run: |
+          failed=""
+          for t in auth security i18n portal hardening mfa; do
+            echo "::group::test:$t"
+            npm run db:seed >/dev/null
+            # node direct (pas npx) : le PID est celui de l'API, arrêtée proprement entre deux scénarios
+            node --import tsx src/index.ts > /tmp/api-$t.log 2>&1 &
+            API=$!
+            for i in $(seq 1 60); do curl -sf http://localhost:4000/api/health >/dev/null && break; sleep 1; done
+            if ! npm run test:$t; then failed="$failed $t"; echo "--- journal de l'API"; tail -40 /tmp/api-$t.log; fi
+            kill $API 2>/dev/null || true
+            wait $API 2>/dev/null || true
+            for i in $(seq 1 30); do curl -sf http://localhost:4000/api/health >/dev/null || break; sleep 1; done
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then echo "Échecs :$failed"; exit 1; fi

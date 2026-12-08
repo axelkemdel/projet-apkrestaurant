@@ -7,6 +7,7 @@ import { BCRYPT_COST, usernameSchema } from "./authService.js";
 import { prisma } from "../lib/prisma.js";
 import { HttpError } from "../lib/errors.js";
 import { audit, type Actor } from "../lib/audit.js";
+import { requiresMfa, resetMfaTx } from "./mfa.js";
 
 /**
  * Les codes PIN sont stockés hachés (bcrypt) : ni la base ni l'API ne peuvent
@@ -17,7 +18,17 @@ import { audit, type Actor } from "../lib/audit.js";
 const pinSchema = z.string().regex(/^\d{4,6}$/, "validation.pinFormat");
 const roleSchema = z.enum(["ADMIN", "SERVEUR", "CUISINE", "CAISSE"]);
 
-const userSelect = { id: true, name: true, username: true, role: true, isActive: true, lastLoginAt: true, createdAt: true } as const;
+const userSelect = {
+  id: true,
+  name: true,
+  username: true,
+  role: true,
+  isActive: true,
+  lastLoginAt: true,
+  createdAt: true,
+  // Date d'activation de la double authentification (gérants) ; le secret n'est jamais renvoyé
+  totpEnabledAt: true,
+} as const;
 
 /** Création d'un collaborateur (inscription publique inexistante : seul le gérant crée des comptes). */
 export const createUserSchema = z
@@ -136,4 +147,22 @@ export async function resetPin(id: string, raw: unknown, actor: Actor, currentSe
     return updated;
   });
   return { user, pin, revoked: revoke, revokedSessionIds: otherSessions.map((s) => s.id) };
+}
+
+/**
+ * Réinitialise la double authentification d'un gérant (téléphone perdu ou changé) : il
+ * la réactivera à sa prochaine connexion. Ses sessions et appareils de confiance sont
+ * fermés. Impossible sur son propre compte (un PIN volé ne doit pas suffire à retirer
+ * le second facteur) : un autre gérant, ou le script d'urgence `totp:reset`, s'en charge.
+ */
+export async function resetUserMfa(id: string, actor: Actor) {
+  if (id === actor.id) throw new HttpError(409, "mfa.cannotResetSelf");
+  return prisma.$transaction(async (tx) => {
+    const target = await tx.user.findUnique({ where: { id } });
+    if (!target) throw new HttpError(404, "users.notFound");
+    if (!requiresMfa(target.role) && !target.totpEnabledAt) throw new HttpError(409, "mfa.notAdmin");
+    await resetMfaTx(tx, id);
+    await audit(tx, actor, "MFA_RESET", { targetUserId: id, name: target.name, by: "manager" });
+    return tx.user.findUniqueOrThrow({ where: { id }, select: userSelect });
+  });
 }

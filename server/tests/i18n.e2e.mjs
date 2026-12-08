@@ -10,10 +10,11 @@
  * journal d'audit bilingues.
  */
 import { io } from "socket.io-client";
+import { finishLogin } from "./lib/mfa.mjs";
 const API = "http://localhost:4000/api";
 async function loginRaw(n, pin, extra = {}) {
   const r = await fetch(`${API}/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: n.toLowerCase(), pin, ...extra }) });
-  return { r, body: await r.json().catch(() => ({})), cookie: r.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ") };
+  return finishLogin({ r, body: await r.json().catch(() => ({})) }, n, pin);
 }
 async function login(n, pin) { const { cookie } = await loginRaw(n, pin); if (!cookie) throw new Error("login failed " + n); return cookie; }
 async function call(cookie, path, body, method, headers = {}) {

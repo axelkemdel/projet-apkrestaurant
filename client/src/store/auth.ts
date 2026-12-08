@@ -16,6 +16,13 @@ interface AuthState {
   /** Session refusée par le serveur (401) : retour à l'écran de connexion, sauf si l'écran est déjà verrouillé. */
   expire: () => void;
   clear: () => void;
+  /**
+   * Reprise après verrouillage d'un gérant hors appareil de confiance : le PIN est bon mais
+   * le code de double authentification est demandé, sur l'écran de connexion.
+   */
+  pendingMfa: "verify" | "enroll" | null;
+  requireMfa: (stage: "verify" | "enroll") => void;
+  takePendingMfa: () => "verify" | "enroll" | null;
 }
 
 export const useAuth = create<AuthState>()((set, get) => ({
@@ -28,4 +35,11 @@ export const useAuth = create<AuthState>()((set, get) => ({
     if (!get().locked) set({ user: null, status: "ready" });
   },
   clear: () => set({ user: null, locked: false, status: "ready" }),
+  pendingMfa: null,
+  requireMfa: (stage) => set({ user: null, locked: false, status: "ready", pendingMfa: stage }),
+  takePendingMfa: () => {
+    const stage = get().pendingMfa;
+    if (stage) set({ pendingMfa: null });
+    return stage;
+  },
 }));

@@ -324,6 +324,44 @@ L'adresse encodée est celle depuis laquelle l'administration est ouverte, ou `V
 
 **Vérification** — `npm run test:auth -w server` (52 vérifications ; API démarrée, base de démo fraîche).
 
+## Double authentification des gérants (TOTP)
+
+Les comptes **gérant** (rôle `ADMIN`) doivent valider, en plus de leur PIN, un code à 6 chiffres de **Google Authenticator** (ou Microsoft Authenticator, Authy… : standard TOTP, RFC 6238). Les autres rôles ne sont pas concernés.
+
+**Connexion d'un gérant**
+1. Identifiant + PIN corrects : aucune session n'est encore ouverte. Le serveur pose un cookie de défi (`restoapp_mfa`, HttpOnly, 5 min, limité à `/api/auth`) et répond `{ mfa: "enroll" }` ou `{ mfa: "verify" }`.
+2. **Première connexion : activation obligatoire.** QR code à scanner (ou clé à saisir, ou lien direct sur téléphone), puis premier code pour confirmer. 8 **codes de secours** à usage unique s'affichent une seule fois : les noter ou les imprimer.
+3. **Connexions suivantes** : code de l'application, ou un code de secours (« Je n'ai pas mon téléphone »).
+4. **Appareil de confiance 12 h** : après un code valide, l'appareil est mémorisé (cookie `restoapp_td`, HttpOnly) ; seul le PIN y est redemandé pendant 12 h. Le verrouillage d'écran et la déconnexion pour inactivité n'imposent donc pas un nouveau code à chaque fois.
+
+**Sécurité**
+- Secret de 160 bits, **chiffré en base** (AES-256-GCM, clé `TOTP_ENCRYPTION_KEY` ou, à défaut, `JWT_SECRET`) ; jamais renvoyé par l'API après l'activation. Codes de secours stockés hachés.
+- **Anti-rejeu** : un code (pas de 30 s) ne sert qu'une fois ; tolérance d'horloge ±30 s.
+- 5 codes erronés / 5 min par compte, 10 par appareil ; chaque échec est journalisé.
+- L'appareil de confiance est propre à un compte et invalidé par une réinitialisation du PIN, un changement de rôle, une désactivation ou une réinitialisation de la double authentification.
+- Journal d'audit : `MFA_ENROLLED`, `MFA_FAILED`, `MFA_RECOVERY_USED`, `MFA_RESET` ; `LOGIN_SUCCESS` précise la méthode (`enrolled`, `totp`, `recovery`, `trusted_device`). Ni secret ni code n'est journalisé.
+
+**Téléphone perdu**
+- Un **autre gérant** : « Personnel » → « Réinitialiser la double authentification » sur la fiche du gérant concerné (sessions fermées ; nouveau QR code à sa prochaine connexion). On ne peut pas réinitialiser la sienne : un PIN volé ne doit pas suffire à retirer le second facteur.
+- **Aucun autre gérant disponible** : script d'urgence, depuis un poste de confiance.
+  ```bash
+  npm run totp:reset -w server -- --list                  # état de chaque gérant
+  DATABASE_URL="postgresql://…" NODE_ENV=production npm run totp:reset -w server -- --user admin --confirm
+  ```
+
+**Clé de chiffrement** — elle doit rester stable : si `JWT_SECRET` change alors que `TOTP_ENCRYPTION_KEY` n'est pas définie, les gérants ne peuvent plus valider leur code (message « clé du serveur modifiée ») et doivent être réinitialisés avec `totp:reset`. En production, définir `TOTP_ENCRYPTION_KEY` (valeur aléatoire, ≥ 32 caractères) permet de changer `JWT_SECRET` sans effet sur la double authentification.
+
+| Méthode | Route | Accès |
+| --- | --- | --- |
+| POST | `/api/auth/mfa/enroll/start` | cookie de défi (activation) — `{ secret, otpauthUrl }` |
+| POST | `/api/auth/mfa/enroll/confirm` | cookie de défi — `{ code }` → `{ user, recoveryCodes }` + session |
+| POST | `/api/auth/mfa/verify` | cookie de défi — `{ code }` (TOTP ou code de secours) → `{ user, recoveryCodesLeft? }` + session |
+| POST | `/api/admin/users/:id/mfa/reset` | ADMIN — réinitialise la double authentification d'un autre gérant |
+
+**Migration** — `20261208150000_admin_totp` : colonnes TOTP sur `User`, tables `RecoveryCode` et `TrustedDevice`, nouvelles actions d'audit. Les gérants déjà connectés gardent leur session jusqu'à son expiration ; l'activation leur est demandée à la connexion suivante.
+
+**Vérification** — `npm run test:mfa -w server` (API démarrée, base de démo fraîche). Les autres tests de bout en bout complètent automatiquement la double authentification du compte `admin` (`server/tests/lib/mfa.mjs`). Le workflow CI les exécute tous sur PostgreSQL à chaque demande d'extraction.
+
 ## Audit de sécurité (octobre 2026)
 
 Audit complet (authentification, RBAC, injections, Socket.io, en-têtes, limites de débit, secrets, erreurs et journal). Aucune faille critique ; correctifs appliqués :
