@@ -324,6 +324,51 @@ L'adresse encodée est celle depuis laquelle l'administration est ouverte, ou `V
 
 **Vérification** — `npm run test:auth -w server` (52 vérifications ; API démarrée, base de démo fraîche).
 
+## Notifications push (téléphone verrouillé)
+
+Les alertes de service sonnent et s'affichent **même téléphone verrouillé ou application fermée** :
+
+| Destinataire | Canal | Reçoit |
+| --- | --- | --- |
+| Cuisine | Android (Firebase) | nouveau bon (son « nouveau bon »), bon annulé |
+| Salle | Android (Firebase) | bon prêt à servir (ses bons, et ceux des clients QR), commande d'un client, appel, addition demandée, bon annulé |
+| Caisse | Android (Firebase) | à emporter prêt, table servie, addition demandée, bon annulé |
+| Gérant | Android (Firebase) | bon annulé |
+| Client (page QR) | Navigateur (Web Push) | en préparation, prêt, servi, annulé — après « Prévenez-moi quand c'est prêt » |
+
+- Jamais pour l'auteur du geste ; texte dans la langue de l'appareil ; un son par type d'alerte (canaux Android, `client/android/app/src/main/res/raw`).
+- Application ouverte : les alertes de l'application prennent le relais (pas de doublon).
+- Un appareil appartient au **dernier compte connecté** dessus ; la déconnexion le désinscrit. Le verrouillage d'écran (PIN) le garde inscrit.
+- Clients : l'adresse d'envoi fournie par le navigateur est limitée aux services officiels (Google, Mozilla, Apple, Microsoft) et les redirections sont refusées (anti-SSRF). Inscriptions supprimées à la libération de la table (ou après 8 h). iPhone : seulement si la page est ajoutée à l'écran d'accueil.
+
+### Configuration Firebase (personnel, une fois)
+
+1. [console.firebase.google.com](https://console.firebase.google.com) → **Créer un projet** (Google Analytics inutile).
+2. **Ajouter une application Android**, nom du package **`com.restoapp.pos`** (exactement), sans SHA-1 → télécharger **`google-services.json`**.
+3. **Paramètres du projet → Comptes de service → Générer une nouvelle clé privée** → fichier JSON du compte de service (**secret**).
+4. **APK** — `google-services.json` en secret GitHub (jamais commité : dépôt public) :
+   ```bash
+   gh secret set GOOGLE_SERVICES_JSON < google-services.json
+   ```
+   (ou Settings → Secrets and variables → Actions → New repository secret, coller le contenu). Puis relancer le workflow « APK Android ».
+5. **Serveur** — compte de service encodé en base64 dans `server/.env` (Codespace) ou les variables Railway / VPS :
+   ```bash
+   echo "FIREBASE_SERVICE_ACCOUNT=\"$(base64 -w0 chemin/vers/compte-de-service.json)\"" >> server/.env
+   ```
+   Au démarrage : « Notifications Android (Firebase) : projet … ».
+6. Sur chaque téléphone : installer le nouvel APK, se connecter, **autoriser les notifications**. Réglages Android → Applications → Appresto → Notifications : chaque type d'alerte est réglable (son, vibration, écran verrouillé). Sur certains appareils (Tecno, Infinix, Xiaomi…), désactiver l'optimisation de batterie pour Appresto.
+
+### Configuration clients (Web Push, une fois)
+
+```bash
+npm run push:keys -w server >> server/.env   # VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (à adapter)
+```
+Les clés doivent rester les mêmes (en changer désinscrit les téléphones). Nécessite HTTPS (Codespace, Railway, VPS avec certificat).
+
+**Routes** : `GET /api/notifications/config`, `POST|DELETE /api/notifications/devices` (personnel connecté) ; `GET /api/public/push/key`, `POST|DELETE /api/public/table/:token/push` (clients). **Migration** `20261209100000_push_notifications` : tables `PushDevice` et `WebPushSubscription`.
+
+**Vérification** — `npm run test:push -w server` : faux services Google démarrés par le test (destinataires, langue, canaux, OAuth RS256, chiffrement vérifié par déchiffrement, SSRF, nettoyage) ; exécuté par la CI.
+
 ## Double authentification des gérants (TOTP)
 
 Les comptes **gérant** (rôle `ADMIN`) doivent valider, en plus de leur PIN, un code à 6 chiffres de **Google Authenticator** (ou Microsoft Authenticator, Authy… : standard TOTP, RFC 6238). Les autres rôles ne sont pas concernés.
