@@ -27,7 +27,8 @@ type AckResponse<T> = { ok: true; data: T } | { ok: false; error: string };
 interface ClientToServer {
   set_lang: (lang: string) => void;
   new_order: (payload: NewOrderPayload, ack: (res: AckResponse<Order>) => void) => void;
-  order_status: (payload: { orderId: string; status: OrderStatus }, ack: (res: AckResponse<Order>) => void) => void;
+  order_status: (payload: { orderId: string; status: OrderStatus; prepMinutes?: number }, ack: (res: AckResponse<Order>) => void) => void;
+  order_eta: (payload: { orderId: string; minutes: number }, ack: (res: AckResponse<Order>) => void) => void;
 }
 
 export type AppSocket = Socket<ServerToClient, ClientToServer>;
@@ -81,13 +82,13 @@ export function disconnectSocket() {
 }
 
 /** Émet un événement et attend l'accusé de réception du serveur. */
-export async function emitWithAck<E extends "new_order" | "order_status">(
+export async function emitWithAck<E extends "new_order" | "order_status" | "order_eta">(
   event: E,
   payload: Parameters<ClientToServer[E]>[0],
 ): Promise<Order> {
   const s = getSocket().timeout(8000);
   // Changement d'étape décidé sur cet écran : pas de son ni de message pour son propre geste
-  if (event === "order_status") markOwnAction((payload as { orderId: string }).orderId);
+  if (event === "order_status" || event === "order_eta") markOwnAction((payload as { orderId: string }).orderId);
   // Le typage générique de socket.io ne sait pas corréler `event` et `payload` : on l'aide.
   const emit = s.emitWithAck as unknown as (ev: E, p: typeof payload) => Promise<AckResponse<Order>>;
   const res = await emit.call(s, event, payload);

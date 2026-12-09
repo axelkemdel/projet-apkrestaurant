@@ -29,6 +29,10 @@ export const fr = {
     requestsTitle: "Demandes des clients",
   },
   portal: {
+    countdown: {
+      readyIn: "Prêt dans environ",
+      almost: "Encore quelques instants, votre plat arrive bientôt…",
+    },
     push: {
       title: "Prévenez-moi quand c'est prêt",
       text: "Une notification sur ce téléphone, même verrouillé.",
@@ -369,6 +373,19 @@ export const fr = {
     openTickets_other: "{{count}} bons",
   },
   kds: {
+    prep: {
+      question: "Temps de préparation ?",
+      adjustQuestion: "Prêt dans combien de temps ?",
+      minutes_one: "{{count}} min",
+      minutes_other: "{{count}} min",
+      withoutTimer: "Lancer sans minuteur",
+      readyIn: "Prêt dans",
+      late: "En retard",
+      addFive: "+5 min",
+      edit: "Modifier le minuteur",
+      addTimer: "Ajouter un minuteur",
+      timeUp: "{{where}} — bon #{{number}} : temps de préparation écoulé",
+    },
     qrOrder: "Commandé par le client (QR code)",
     backToPreparing: "Remettre en préparation",
     bar: "Bar",
@@ -570,6 +587,7 @@ export const fr = {
     verifying: "Vérification…",
   },
   notify: {
+    portalPreparingEta: "Bon #{{number}} : la cuisine s'en occupe, prêt dans {{minutes}} min environ",
     cancelled: "{{where}} — bon #{{number}} annulé",
     disable: "Couper le son et la vibration",
     enable: "Activer le son et la vibration",

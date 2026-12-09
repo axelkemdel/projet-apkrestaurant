@@ -113,6 +113,9 @@ export interface Order {
   language: OrderLanguage;
   createdAt: string;
   startedAt: string | null;
+  /** Durée de préparation annoncée par la cuisine (minutes) et fin prévue */
+  prepMinutes?: number | null;
+  estimatedReadyAt?: string | null;
   readyAt: string | null;
   servedAt?: string | null;
   paidAt?: string | null;
@@ -384,6 +387,12 @@ export interface PublicOrder {
   startedAt: string | null;
   readyAt: string | null;
   servedAt: string | null;
+  /** Durée de préparation annoncée par la cuisine (minutes) */
+  prepMinutes?: number | null;
+  /** Temps restant au moment de l'envoi par le serveur (secondes) */
+  readyInSeconds?: number | null;
+  /** Fin prévue, en heure de CE téléphone (calculée à la réception) */
+  deadline?: number | null;
   items: Pick<OrderItem, "id" | "nameFr" | "nameEn" | "quantity" | "unitPrice" | "modifiers" | "quickNotes" | "notes">[];
 }
 

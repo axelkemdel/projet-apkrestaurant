@@ -238,7 +238,11 @@ async function pushOrderToCustomers(order: OrderWithRelations) {
       const lang = langOfEnum(s.lang);
       const result = await sendWebPush(s, {
         title: translate(lang, "push.portalTitle", { restaurant: restaurantInfo.name, number: order.table!.number }),
-        body: translate(lang, key, { number: order.number }),
+        // En préparation avec une durée annoncée : « prêt dans ~15 min »
+        body:
+          order.status === "PREPARING" && order.prepMinutes
+            ? translate(lang, "push.portalPreparingEta", { number: order.number, minutes: order.prepMinutes })
+            : translate(lang, key, { number: order.number }),
         tag: `order-${order.id}`,
         kind: order.status.toLowerCase(),
         url,

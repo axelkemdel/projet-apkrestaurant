@@ -2,8 +2,8 @@ import { Router } from "express";
 import { actorOf } from "../lib/auth.js";
 import { requireAuth } from "../middleware/requireRole.js";
 import { validateIdParams } from "../lib/security.js";
-import { createOrder, listActiveOrders, updateOrderStatus } from "../services/orders.js";
-import { broadcastNewOrder, broadcastOrderUpdated } from "../realtime.js";
+import { createOrder, listActiveOrders, updateOrderEta, updateOrderStatus } from "../services/orders.js";
+import { broadcastNewOrder, broadcastOrderEta, broadcastOrderUpdated } from "../realtime.js";
 
 export const ordersRouter = Router();
 validateIdParams(ordersRouter, "id");
@@ -18,6 +18,13 @@ ordersRouter.post("/", ...requireAuth("SERVEUR", "CAISSE"), async (req, res) => 
   const order = await createOrder(req.body, req.user!.id);
   broadcastNewOrder(order);
   res.status(201).json(order);
+});
+
+/** Minuteur d'un bon en préparation : prêt dans `minutes` (équivalent REST de l'événement `order_eta`). */
+ordersRouter.patch("/:id/eta", ...requireAuth("CUISINE"), async (req, res) => {
+  const order = await updateOrderEta(String(req.params.id), req.body);
+  broadcastOrderEta(order);
+  res.json(order);
 });
 
 ordersRouter.patch("/:id/status", ...requireAuth("CUISINE", "SERVEUR"), async (req, res) => {

@@ -41,9 +41,17 @@ export const createOrderSchema = z
 
 export type CreateOrderInput = z.input<typeof createOrderSchema>;
 
+/** Durée de préparation annoncée par la cuisine : 1 min à 3 h. */
+export const prepMinutesSchema = z.number().int().min(1).max(180);
+
 export const updateStatusSchema = z
-  .object({ status: z.enum(["PREPARING", "READY", "SERVED", "CANCELLED"]) })
-  .strict();
+  .object({
+    status: z.enum(["PREPARING", "READY", "SERVED", "CANCELLED"]),
+    // Au lancement en préparation : durée annoncée (compte à rebours)
+    prepMinutes: prepMinutesSchema.optional(),
+  })
+  .strict()
+  .refine((v) => v.prepMinutes === undefined || v.status === "PREPARING", { message: "validation.prepMinutesOnlyWhenPreparing", path: ["prepMinutes"] });
 
 // ---------------------------------------------------------------------------
 // Requêtes
@@ -191,7 +199,7 @@ const timestampField: Partial<Record<OrderStatus, "startedAt" | "readyAt" | "ser
 };
 
 export async function updateOrderStatus(orderId: string, raw: unknown, actor: Actor): Promise<OrderWithRelations> {
-  const { status } = updateStatusSchema.parse(raw);
+  const { status, prepMinutes } = updateStatusSchema.parse(raw);
 
   return prisma.$transaction(async (tx) => {
     const current = await tx.order.findUnique({ where: { id: orderId }, include: { items: true, table: true } });
@@ -216,7 +224,15 @@ export async function updateOrderStatus(orderId: string, raw: unknown, actor: Ac
     // Mise à jour conditionnelle : si deux écrans cliquent en même temps, un seul gagne.
     const { count } = await tx.order.updateMany({
       where: { id: orderId, status: current.status },
-      data: { status: finalStatus, ...(field && { [field]: new Date() }) },
+      data: {
+        status: finalStatus,
+        ...(field && { [field]: new Date() }),
+        // Lancement avec une durée : heure de fin prévue ; sans durée (ou retour « prêt » → « en préparation ») : pas de minuteur
+        ...(status === "PREPARING" && {
+          prepMinutes: prepMinutes ?? null,
+          estimatedReadyAt: prepMinutes ? new Date(Date.now() + prepMinutes * 60_000) : null,
+        }),
+      },
     });
     if (count === 0) throw new HttpError(409, "order.concurrentChange");
 
@@ -234,4 +250,23 @@ export async function updateOrderStatus(orderId: string, raw: unknown, actor: Ac
 
     return tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
   });
+}
+
+export const updateEtaSchema = z.object({ minutes: prepMinutesSchema }).strict();
+
+/**
+ * Ajustement du minuteur d'un bon en préparation (« +5 min », nouvelle estimation) :
+ * prêt dans `minutes` à partir de maintenant.
+ */
+export async function updateOrderEta(orderId: string, raw: unknown): Promise<OrderWithRelations> {
+  const { minutes } = updateEtaSchema.parse(raw);
+  const { count } = await prisma.order.updateMany({
+    where: { id: orderId, status: "PREPARING" },
+    data: { estimatedReadyAt: new Date(Date.now() + minutes * 60_000) },
+  });
+  if (count === 0) {
+    const exists = await prisma.order.count({ where: { id: orderId } });
+    throw exists ? new HttpError(409, "order.etaNotPreparing") : new HttpError(404, "order.notFound");
+  }
+  return prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
 }

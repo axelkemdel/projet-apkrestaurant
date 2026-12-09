@@ -48,6 +48,10 @@ export function toPublicOrder(o: OrderWithRelations) {
     totalAmount: o.totalAmount,
     createdAt: o.createdAt,
     startedAt: o.startedAt,
+    // Compte à rebours : durée annoncée et temps restant AU MOMENT DE L'ENVOI (le téléphone du
+    // client calcule la fin à partir de ce reste, sans dépendre de l'heure de son horloge)
+    prepMinutes: o.prepMinutes,
+    readyInSeconds: o.status === "PREPARING" && o.estimatedReadyAt ? Math.max(0, Math.round((o.estimatedReadyAt.getTime() - Date.now()) / 1000)) : null,
     readyAt: o.readyAt,
     servedAt: o.servedAt,
     items: o.items.map((i) => ({

@@ -10,7 +10,7 @@ import type { Actor } from "./lib/audit.js";
 import { HttpError, toErrorPayload } from "./lib/errors.js";
 import { prisma } from "./lib/prisma.js";
 import { parseLang, type Lang } from "./lib/i18n.js";
-import { createOrder, updateOrderStatus, type OrderWithRelations } from "./services/orders.js";
+import { createOrder, updateOrderEta, updateOrderStatus, type OrderWithRelations } from "./services/orders.js";
 import type { BillChange, PayResult } from "./services/checkout.js";
 import { releaseTableIfIdle } from "./services/tables.js";
 import { background, clearTableSubscriptions, pushAssistance, pushNewOrder, pushOrderStatus } from "./services/push.js";
@@ -90,6 +90,7 @@ type Ack<T> = (res: { ok: true; data: T } | { ok: false; error: string }) => voi
 export interface ClientToServerEvents {
   new_order: (payload: unknown, ack: Ack<OrderWithRelations>) => void;
   order_status: (payload: unknown, ack: Ack<OrderWithRelations>) => void;
+  order_eta: (payload: unknown, ack: Ack<OrderWithRelations>) => void;
   set_lang: (lang: unknown) => void;
 }
 
@@ -112,8 +113,9 @@ function clientIp(socket: { handshake: { address: string; headers: Record<string
 }
 
 const orderStatusPayload = z
-  .object({ orderId: idSchema, status: z.enum(["PREPARING", "READY", "SERVED", "CANCELLED"]) })
+  .object({ orderId: idSchema, status: z.enum(["PREPARING", "READY", "SERVED", "CANCELLED"]), prepMinutes: z.number().int().min(1).max(180).optional() })
   .strict();
+const orderEtaPayload = z.object({ orderId: idSchema, minutes: z.number().int().min(1).max(180) }).strict();
 
 type IO = Server<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
 
@@ -226,6 +228,12 @@ export function broadcastNewOrder(order: OrderWithRelations) {
   notifyCustomers(order);
   if (order.table) broadcastTable({ id: order.table.id, number: order.table.number, status: "OCCUPIED" });
   background(pushNewOrder(order));
+}
+
+/** Nouvelle heure de fin prévue (minuteur ajusté) : écrans du personnel et clients de la table. */
+export function broadcastOrderEta(order: OrderWithRelations) {
+  getIO().to([ROOMS.kitchen, ROOMS.floor, ROOMS.cashier, ROOMS.admin]).emit("order_updated", order);
+  notifyCustomers(order);
 }
 
 /** Changement d'étape d'un bon. `actorId` : auteur du geste, qui ne reçoit pas de notification push. */
@@ -373,11 +381,22 @@ export function initRealtime(httpServer: HttpServer): IO {
 
     socket.on("order_status", (payload, ack) =>
       withAck(ack, async () => {
-        const { orderId, status } = orderStatusPayload.parse(payload);
+        const { orderId, status, prepMinutes } = orderStatusPayload.parse(payload);
         if (!canUpdateStatus(user, status)) throw new HttpError(403, "order.actionForbidden");
         const actor: Actor = { ...user, ip: socket.data.ip };
-        const order = await updateOrderStatus(orderId, { status }, actor);
+        const order = await updateOrderStatus(orderId, { status, ...(prepMinutes !== undefined && { prepMinutes }) }, actor);
         await broadcastOrderUpdated(order, user.id);
+        return order;
+      }, socket.data.lang),
+    );
+
+    // Minuteur ajusté par la cuisine (« +5 min ») : écrans et clients mis à jour, sans notification push
+    socket.on("order_eta", (payload, ack) =>
+      withAck(ack, async () => {
+        if (user.role !== "CUISINE" && user.role !== "ADMIN") throw new HttpError(403, "order.actionForbidden");
+        const { orderId, minutes } = orderEtaPayload.parse(payload);
+        const order = await updateOrderEta(orderId, { minutes });
+        broadcastOrderEta(order);
         return order;
       }, socket.data.lang),
     );

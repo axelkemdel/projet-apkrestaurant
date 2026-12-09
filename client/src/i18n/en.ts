@@ -30,6 +30,10 @@ export const en: Translation = {
     requestsTitle: "Guest requests",
   },
   portal: {
+    countdown: {
+      readyIn: "Ready in about",
+      almost: "Just a few more moments, your food is on its way…",
+    },
     push: {
       title: "Notify me when it's ready",
       text: "A notification on this phone, even when locked.",
@@ -370,6 +374,19 @@ export const en: Translation = {
     openTickets_other: "{{count}} tickets",
   },
   kds: {
+    prep: {
+      question: "Preparation time?",
+      adjustQuestion: "Ready in how long?",
+      minutes_one: "{{count}} min",
+      minutes_other: "{{count}} min",
+      withoutTimer: "Start without timer",
+      readyIn: "Ready in",
+      late: "Overdue",
+      addFive: "+5 min",
+      edit: "Change timer",
+      addTimer: "Add a timer",
+      timeUp: "{{where}} — order #{{number}}: preparation time is up",
+    },
     qrOrder: "Ordered by the guest (QR code)",
     backToPreparing: "Back to preparing",
     bar: "Bar",
@@ -571,6 +588,7 @@ export const en: Translation = {
     verifying: "Verifying…",
   },
   notify: {
+    portalPreparingEta: "Order #{{number}}: the kitchen is on it, ready in about {{minutes}} min",
     cancelled: "{{where}} — order #{{number}} cancelled",
     disable: "Mute sound and vibration",
     enable: "Turn on sound and vibration",
