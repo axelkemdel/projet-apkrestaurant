@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { BellRing, ChefHat, Languages, Martini, Volume2, VolumeX } from "lucide-react";
 import { AppHeader } from "../components/AppHeader";
@@ -9,7 +9,7 @@ import { TicketCard } from "../components/kitchen/TicketCard";
 import { api } from "../lib/api";
 import { emitWithAck, getSocket } from "../lib/socket";
 import { unlockAudio, useAudioReady } from "../lib/sound";
-import { signal, useNotifyPrefs } from "../lib/notify";
+import { notify, signal, useNotifyPrefs } from "../lib/notify";
 import { useOrderNotifications } from "../lib/useOrderNotifications";
 import { useNow } from "../lib/useNow";
 import type { Order, OrderStatus, Station } from "../types";
@@ -131,10 +131,41 @@ export function KitchenView() {
     [orders, station],
   );
 
-  async function advance(order: Order, status: OrderStatus) {
+/** Minuteur d'un bon en préparation : prêt dans `minutes`. */
+  async function eta(order: Order, minutes: number) {
     setBusy((s) => new Set(s).add(order.id));
     try {
-      const updated = await emitWithAck("order_status", { orderId: order.id, status });
+      const updated = await emitWithAck("order_eta", { orderId: order.id, minutes });
+      setOrders((cur) => cur.map((o) => (o.id === updated.id ? updated : o)));
+      timeUpAlerted.current.delete(order.id);
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy((s) => {
+        const next = new Set(s);
+        next.delete(order.id);
+        return next;
+      });
+    }
+  }
+
+  // Temps de préparation écoulé : une alerte (son, vibration, message) par bon et par minuteur
+  const timeUpAlerted = useRef(new Set<string>());
+  useEffect(() => {
+    for (const o of orders) {
+      if (o.status !== "PREPARING" || !o.estimatedReadyAt || timeUpAlerted.current.has(o.id)) continue;
+      if (new Date(o.estimatedReadyAt).getTime() <= now) {
+        timeUpAlerted.current.add(o.id);
+        const where = o.table ? t("common.table", { number: o.table.number }) : t("common.takeaway");
+        notify("alert", t("kds.prep.timeUp", { where, number: o.number }), "error");
+      }
+    }
+  }, [orders, now, t]);
+
+    async function advance(order: Order, status: OrderStatus, prepMinutes?: number) {
+    setBusy((s) => new Set(s).add(order.id));
+    try {
+      const updated = await emitWithAck("order_status", { orderId: order.id, status, ...(prepMinutes && { prepMinutes }) });
       setOrders((cur) =>
         ACTIVE.includes(updated.status) ? cur.map((o) => (o.id === updated.id ? updated : o)) : cur.filter((o) => o.id !== updated.id),
       );
@@ -235,6 +266,7 @@ export function KitchenView() {
                       busy={busy.has(o.id)}
                       isNew={fresh.has(o.id)}
                       onAction={advance}
+                      onEta={eta}
                       displayLang={ticketLangMode === "screen" ? screenLang : orderLang(o.language)}
                     />
                   ))}

@@ -258,6 +258,10 @@ model Order {
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
   startedAt    DateTime?
+  // Durée de préparation annoncée par la cuisine au lancement (minutes) et heure de fin
+  // prévue : compte à rebours sur l'écran cuisine et chez le client
+  prepMinutes      Int?
+  estimatedReadyAt DateTime?
   readyAt      DateTime?
   servedAt     DateTime?
   paidAt       DateTime? // addition soldée (le bon peut encore être en cuisine)

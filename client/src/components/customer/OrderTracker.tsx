@@ -1,7 +1,8 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { Clock, Smartphone, UserRound } from "lucide-react";
+import { Clock, Smartphone, Timer, UserRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { formatTime } from "../../lib/format";
+import { useNow } from "../../lib/useNow";
 import { itemName, modifiersText, quickNotesText, useLang } from "../../lib/localize";
 import type { PublicOrder } from "../../types";
 
@@ -92,6 +93,9 @@ function OrderCard({ order, money }: { order: PublicOrder; money: (n: number) =>
             );
           })}
         </ol>
+        {current === "PREPARING" && order.deadline ? (
+          <PrepCountdown deadline={order.deadline} totalMs={(order.prepMinutes ?? 0) * 60_000} />
+        ) : (
         <AnimatePresence mode="wait">
           <motion.p
             key={current}
@@ -105,6 +109,7 @@ function OrderCard({ order, money }: { order: PublicOrder; money: (n: number) =>
             {EMOJI[current]} {t(`portal.stepsHint.${current}`)}
           </motion.p>
         </AnimatePresence>
+        )}
       </div>
 
       <ul className="mt-3 divide-y divide-slate-100 border-t border-slate-100 px-4">
@@ -123,5 +128,40 @@ function OrderCard({ order, money }: { order: PublicOrder; money: (n: number) =>
         })}
       </ul>
     </>
+  );
+}
+
+const two = (n: number) => String(n).padStart(2, "0");
+
+/**
+ * Compte à rebours annoncé par la cuisine. En cas de dépassement, jamais de retard chiffré
+ * côté client : « encore quelques instants ».
+ */
+function PrepCountdown({ deadline, totalMs }: { deadline: number; totalMs: number }) {
+  const { t } = useTranslation();
+  const now = useNow(1000);
+  const left = Math.max(0, deadline - now);
+  const done = left === 0;
+  const s = Math.ceil(left / 1000);
+  const ratio = totalMs > 0 ? Math.min(1, 1 - left / totalMs) : 0;
+  return (
+    <div className="mt-3 rounded-xl bg-brand-50 px-3 py-2.5 ring-1 ring-brand-200" role="timer" aria-live="off">
+      <div className="flex items-center gap-2.5">
+        <Timer size={20} className="shrink-0 text-brand-600" />
+        {done ? (
+          <span className="text-sm font-semibold text-brand-800">👨‍🍳 {t("portal.countdown.almost")}</span>
+        ) : (
+          <span className="flex flex-1 items-baseline justify-between gap-2">
+            <span className="text-sm font-semibold text-brand-800">{t("portal.countdown.readyIn")}</span>
+            <span className="font-mono text-2xl font-bold tabular-nums text-brand-700">
+              {Math.floor(s / 60)}:{two(s % 60)}
+            </span>
+          </span>
+        )}
+      </div>
+      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white">
+        <div className="h-full rounded-full bg-brand-500 transition-[width] duration-1000 ease-linear" style={{ width: `${(done ? 1 : ratio) * 100}%` }} />
+      </div>
+    </div>
   );
 }

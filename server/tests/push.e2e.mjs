@@ -195,7 +195,7 @@ ok((await call(null, `/public/table/${table2.qrToken}/push`, sub("gone"))).s ===
 
 const o3 = await call(I, "/orders", { tableId: t2.id, items: [{ menuItemId: simple.id, quantity: 1 }] });
 let pmark = pushes.length;
-await call(K, `/orders/${o3.j.id}/status`, { status: "PREPARING" }, "PATCH");
+await call(K, `/orders/${o3.j.id}/status`, { status: "PREPARING", prepMinutes: 12 }, "PATCH");
 await until(() => since(pushes, pmark).some((p) => p.id === "client1"));
 await call(K, `/orders/${o3.j.id}/status`, { status: "READY" }, "PATCH");
 await until(() => since(pushes, pmark).filter((p) => p.id === "client1").length >= 2);
@@ -229,6 +229,11 @@ try {
 }
 ok(payload?.title?.endsWith(`Table ${t2.number}`) && payload.body === `Bon #${o3.j.number} prêt : il arrive à votre table` && payload.kind === "ready", "contenu déchiffré : « Bon prêt : il arrive à votre table »");
 ok(payload?.url === `/qr/${table2.qrToken}`, "toucher la notification rouvre la page de la table");
+let preparing = null;
+try {
+  preparing = decrypt(received[0].body);
+} catch {}
+ok(preparing?.body === `Bon #${o3.j.number} : la cuisine s'en occupe, prêt dans 12 min environ`, "« en préparation » avec la durée annoncée par la cuisine");
 ok(!received[0].body.includes(Buffer.from("prêt")) && !received[1].body.includes(Buffer.from("Bon #")), "aucun texte en clair dans l'envoi");
 await sleep(300);
 ok((await db.webPushSubscription.count({ where: { endpoint: "http://localhost:4100/push/gone" } })) === 0, "abonnement résilié par le navigateur (410) supprimé");

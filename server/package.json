@@ -24,7 +24,8 @@
     "test:mfa": "node tests/mfa.e2e.mjs",
     "test:inputs": "node tests/inputs.e2e.mjs",
     "push:keys": "tsx scripts/push-keys.ts",
-    "test:push": "node tests/push.e2e.mjs"
+    "test:push": "node tests/push.e2e.mjs",
+    "test:prep": "node tests/prep.e2e.mjs"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

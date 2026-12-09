@@ -108,7 +108,7 @@ jobs:
         working-directory: server
         run: |
           failed=""
-          for t in auth security i18n portal hardening mfa inputs push; do
+          for t in auth security i18n portal hardening mfa inputs push prep; do
             echo "::group::test:$t"
             npm run db:seed >/dev/null
             # node direct (pas npx) : le PID est celui de l'API, arrêtée proprement entre deux scénarios

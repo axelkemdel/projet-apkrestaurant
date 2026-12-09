@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { CheckCircle2, Clock, Flame, HandPlatter, Languages, Loader2, Martini, QrCode, ShoppingBag, Undo2 } from "lucide-react";
+import { CheckCircle2, Clock, Flame, HandPlatter, Languages, Loader2, Martini, Minus, Plus, QrCode, ShoppingBag, Timer, Undo2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { formatElapsed, formatTime, minutesSince } from "../../lib/format";
 import { itemName, modifiersText, orderLang, quickNotesText } from "../../lib/localize";
@@ -35,6 +35,7 @@ export function TicketCard({
   busy,
   isNew,
   onAction,
+  onEta,
   displayLang,
 }: {
   order: Order;
@@ -42,7 +43,10 @@ export function TicketCard({
   station: Station | "ALL";
   busy: boolean;
   isNew: boolean;
-  onAction: (order: Order, status: OrderStatus) => void;
+  /** `prepMinutes` : durée annoncée au lancement (compte à rebours) */
+  onAction: (order: Order, status: OrderStatus, prepMinutes?: number) => void;
+  /** Minuteur ajusté : prêt dans `minutes` à partir de maintenant */
+  onEta: (order: Order, minutes: number) => void;
   /** Langue d'affichage du contenu du bon (réglage de l'écran) ; basculable par bon */
   displayLang: Lang;
 }) {
@@ -61,6 +65,10 @@ export function TicketCard({
   const style = ageStyle[level];
   const items = station === "ALL" ? order.items : order.items.filter((i) => i.station === station);
   const action = actions[order.status];
+  // Choix de la durée : au lancement (« start ») ou pour régler le minuteur en cours (« adjust »)
+  const [picker, setPicker] = useState<"start" | "adjust" | null>(null);
+  const deadline = order.status === "PREPARING" && order.estimatedReadyAt ? new Date(order.estimatedReadyAt).getTime() : null;
+  const remainingMin = deadline ? Math.max(0, Math.ceil((deadline - now) / 60_000)) : 0;
 
   return (
     <motion.article
@@ -147,7 +155,46 @@ export function TicketCard({
       </ul>
       {order.customerNote && <p className="mx-3 mb-3 rounded bg-amber-500/15 px-2 py-1 text-sm text-amber-200">{order.customerNote}</p>}
 
-      <footer className="flex gap-2 px-3 pb-3">
+      {deadline !== null && !picker && (
+        <Countdown
+          deadline={deadline}
+          total={(order.prepMinutes ?? remainingMin) * 60_000}
+          now={now}
+          busy={busy}
+          onAddFive={() => onEta(order, remainingMin + 5)}
+          onEdit={() => setPicker("adjust")}
+        />
+      )}
+      {order.status === "PREPARING" && deadline === null && !picker && (
+        <button
+          onClick={() => setPicker("adjust")}
+          className="mx-3 mb-3 flex min-h-11 w-[calc(100%-1.5rem)] items-center justify-center gap-2 rounded-lg border border-dashed border-slate-600 text-sm font-semibold text-slate-300 hover:border-slate-400"
+        >
+          <Timer size={16} /> {t("kds.prep.addTimer")}
+        </button>
+      )}
+      {picker && (
+        <PrepPicker
+          mode={picker}
+          busy={busy}
+          onPick={(minutes) => {
+            setPicker(null);
+            if (picker === "start") onAction(order, "PREPARING", minutes);
+            else onEta(order, minutes);
+          }}
+          onWithoutTimer={
+            picker === "start"
+              ? () => {
+                  setPicker(null);
+                  onAction(order, "PREPARING");
+                }
+              : undefined
+          }
+          onCancel={() => setPicker(null)}
+        />
+      )}
+
+      <footer className={`flex gap-2 px-3 pb-3 ${picker ? "hidden" : ""}`}>
         {order.status === "READY" && (
           <button
             onClick={() => onAction(order, "PREPARING")}
@@ -161,7 +208,8 @@ export function TicketCard({
         )}
         {action && (
           <button
-            onClick={() => onAction(order, action.next)}
+            // Lancer : la cuisine annonce d'abord le temps de préparation
+            onClick={() => (order.status === "PENDING" ? setPicker("start") : onAction(order, action.next))}
             disabled={busy}
             className={`flex min-h-12 flex-1 items-center justify-center gap-2 rounded-lg text-base font-bold disabled:opacity-60 ${action.cls}`}
           >
@@ -171,5 +219,126 @@ export function TicketCard({
         )}
       </footer>
     </motion.article>
+  );
+}
+
+const PRESETS = [5, 10, 15, 20, 30, 45];
+
+/** Choix rapide de la durée de préparation : un toucher sur une durée lance le bon. */
+function PrepPicker({
+  mode,
+  busy,
+  onPick,
+  onWithoutTimer,
+  onCancel,
+}: {
+  mode: "start" | "adjust";
+  busy: boolean;
+  onPick: (minutes: number) => void;
+  onWithoutTimer?: () => void;
+  onCancel: () => void;
+}) {
+  const { t } = useTranslation();
+  const [custom, setCustom] = useState(25);
+  const step = (d: number) => setCustom((m) => Math.min(180, Math.max(1, m + d)));
+  return (
+    <div className="mx-3 mb-3 rounded-xl bg-slate-900/70 p-3 ring-1 ring-amber-500/40" role="group" aria-label={t(mode === "start" ? "kds.prep.question" : "kds.prep.adjustQuestion")}>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 text-sm font-bold text-amber-300">
+          <Timer size={16} /> {t(mode === "start" ? "kds.prep.question" : "kds.prep.adjustQuestion")}
+        </span>
+        <button onClick={onCancel} className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white" aria-label={t("common.cancel")}>
+          <X size={16} />
+        </button>
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        {PRESETS.map((m) => (
+          <button
+            key={m}
+            disabled={busy}
+            onClick={() => onPick(m)}
+            className="min-h-12 rounded-lg bg-amber-500 text-base font-bold text-slate-950 hover:bg-amber-400 active:scale-95 disabled:opacity-60"
+          >
+            {t("kds.prep.minutes", { count: m })}
+          </button>
+        ))}
+      </div>
+      {/* Autre durée : 1 à 180 min, par pas de 5 (ou 1 sous 10 min) */}
+      <div className="mt-2 flex items-center gap-2">
+        <button onClick={() => step(custom <= 10 ? -1 : -5)} className="flex h-12 w-12 items-center justify-center rounded-lg bg-slate-700 text-white hover:bg-slate-600" aria-label="−">
+          <Minus size={18} />
+        </button>
+        <button
+          disabled={busy}
+          onClick={() => onPick(custom)}
+          className="min-h-12 flex-1 rounded-lg border border-amber-500/60 text-base font-bold text-amber-200 hover:bg-amber-500/10 disabled:opacity-60"
+        >
+          {t("kds.prep.minutes", { count: custom })}
+        </button>
+        <button onClick={() => step(custom < 10 ? 1 : 5)} className="flex h-12 w-12 items-center justify-center rounded-lg bg-slate-700 text-white hover:bg-slate-600" aria-label="+">
+          <Plus size={18} />
+        </button>
+      </div>
+      {onWithoutTimer && (
+        <button onClick={onWithoutTimer} disabled={busy} className="mt-2 min-h-10 w-full rounded-lg text-xs font-medium text-slate-400 hover:bg-slate-800 hover:text-slate-200">
+          {t("kds.prep.withoutTimer")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+const two = (n: number) => String(n).padStart(2, "0");
+const clock = (ms: number) => {
+  const s = Math.floor(ms / 1000);
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor((s % 3600) / 60))}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
+};
+
+/** Compte à rebours du bon : vert, orange dans les 2 dernières minutes, rouge en retard. */
+function Countdown({
+  deadline,
+  total,
+  now,
+  busy,
+  onAddFive,
+  onEdit,
+}: {
+  deadline: number;
+  total: number;
+  now: number;
+  busy: boolean;
+  onAddFive: () => void;
+  onEdit: () => void;
+}) {
+  const { t } = useTranslation();
+  const left = deadline - now;
+  const late = left <= 0;
+  const soon = !late && left <= 120_000;
+  const ratio = total > 0 ? Math.min(1, Math.max(0, left / total)) : 0;
+  const tone = late ? "text-red-300 bg-red-500/15 ring-red-500/50" : soon ? "text-amber-200 bg-amber-500/15 ring-amber-500/40" : "text-emerald-200 bg-emerald-500/10 ring-emerald-500/30";
+  const bar = late ? "bg-red-500" : soon ? "bg-amber-400" : "bg-emerald-400";
+  return (
+    <div className={`mx-3 mb-3 rounded-xl p-3 ring-1 ${tone} ${late ? "animate-pulse" : ""}`} role="timer" aria-live="off">
+      <div className="flex items-center gap-3">
+        <Timer size={22} className="shrink-0" />
+        <div className="min-w-0 flex-1">
+          <div className="text-[11px] font-semibold uppercase tracking-wide opacity-80">{t(late ? "kds.prep.late" : "kds.prep.readyIn")}</div>
+          <div className="font-mono text-3xl font-bold leading-none tabular-nums">{late ? `+${clock(-left)}` : clock(left)}</div>
+        </div>
+        <button
+          onClick={onAddFive}
+          disabled={busy}
+          className="min-h-12 rounded-lg bg-slate-700 px-3 text-sm font-bold text-white hover:bg-slate-600 disabled:opacity-60"
+        >
+          {t("kds.prep.addFive")}
+        </button>
+        <button onClick={onEdit} disabled={busy} className="flex h-12 w-12 items-center justify-center rounded-lg bg-slate-700 text-white hover:bg-slate-600" aria-label={t("kds.prep.edit")} title={t("kds.prep.edit")}>
+          <Clock size={18} />
+        </button>
+      </div>
+      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-700/70">
+        <div className={`h-full rounded-full ${bar} transition-[width] duration-1000 ease-linear`} style={{ width: `${(late ? 1 : ratio) * 100}%` }} />
+      </div>
+    </div>
   );
 }

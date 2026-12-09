@@ -54,6 +54,15 @@ const reviewedKey = (orderId: string) => `restoapp-reviewed:${orderId}`;
  * Pas de compte : le jeton secret du QR code identifie la table, plusieurs téléphones
  * de la même table partagent la même session de commande.
  */
+/**
+ * Compte à rebours : fin prévue calculée avec l'horloge de CE téléphone à partir du temps
+ * restant envoyé par le serveur (une horloge de téléphone en avance ou en retard ne fausse rien).
+ */
+const withDeadline = (o: PublicOrder): PublicOrder => ({
+  ...o,
+  deadline: o.status === "PREPARING" && o.readyInSeconds != null ? Date.now() + o.readyInSeconds * 1000 : null,
+});
+
 export function CustomerTableDashboard() {
   const { token = "" } = useParams();
   const { t } = useTranslation();
@@ -96,7 +105,7 @@ export function CustomerTableDashboard() {
       const data = await api<Portal>(`/public/table/${encodeURIComponent(token)}`);
       setPortal(data);
       setTable(data.table);
-      setOrders(data.orders);
+      setOrders(data.orders.map(withDeadline));
       data.orders.forEach((o) => lastStatuses.current.set(o.id, o.status));
       rememberLastOrder(data.orders);
       setReviewed((cur) => new Set([...cur, ...data.reviewedOrderIds]));
@@ -139,12 +148,14 @@ export function CustomerTableDashboard() {
       // Chaque étape de SES commandes : son, vibration et message (préférences du téléphone)
       if (previous !== order.status) {
         const n = { number: order.number };
-        if (order.status === "PREPARING") notify("preparing", i18n.t("notify.portalPreparing", n));
+        if (order.status === "PREPARING")
+          notify("preparing", order.prepMinutes ? i18n.t("notify.portalPreparingEta", { ...n, minutes: order.prepMinutes }) : i18n.t("notify.portalPreparing", n));
         else if (order.status === "READY") notify("ready", i18n.t("notify.portalReady", n), "success");
         else if (order.status === "SERVED") notify("served", i18n.t("notify.portalServed", n));
         else if (order.status === "CANCELLED") notify("cancelled", i18n.t("notify.portalCancelled", n), "error");
         else if (order.status === "PAID") signal("paid");
       }
+      order = withDeadline(order);
       setOrders((list) => {
         // Bon soldé ou annulé : il quitte la session de la table
         if (order.status === "PAID" || order.status === "CANCELLED") return list.filter((o) => o.id !== order.id);
