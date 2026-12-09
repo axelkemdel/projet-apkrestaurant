@@ -31,7 +31,7 @@ const MAX_DEVICES_PER_USER = 10;
 const MAX_SUBSCRIPTIONS_PER_TABLE = 30;
 
 const langOfEnum = (l: "FR" | "EN"): Lang => (l === "EN" ? "en" : "fr");
-const toEnum = (l: Lang) => (l === "en" ? "EN" : "FR");
+const toEnum = (l: Lang): "FR" | "EN" => (l === "en" ? "EN" : "FR");
 
 function where(order: Pick<OrderWithRelations, "table">, lang: Lang) {
   return order.table ? translate(lang, "push.whereTable", { number: order.table.number }) : translate(lang, "push.whereTakeaway");

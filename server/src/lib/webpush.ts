@@ -63,17 +63,31 @@ export type WebPushResult = "sent" | "gone" | "error";
 export async function sendWebPush(sub: { endpoint: string; p256dh: string; auth: string }, payload: WebPushPayload): Promise<WebPushResult> {
   if (!enabled || !isAllowedEndpoint(sub.endpoint)) return "error";
   try {
-    await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, JSON.stringify(payload), {
+    // web-push chiffre (RFC 8291) et signe (VAPID) ; l'envoi est fait ici pour refuser toute
+    // redirection (un service autorisé ne doit pas pouvoir renvoyer vers une adresse interne)
+    const req = webpush.generateRequestDetails({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, JSON.stringify(payload), {
       TTL: 600,
       urgency: "high",
-      timeout: 8000,
     });
-    return "sent";
-  } catch (e) {
-    const status = (e as { statusCode?: number }).statusCode;
+    const headers = Object.fromEntries(
+      Object.entries(req.headers)
+        .filter(([name]) => name.toLowerCase() !== "content-length")
+        .map(([name, value]) => [name, String(value)]),
+    );
+    const res = await fetch(req.endpoint, {
+      method: req.method,
+      headers,
+      body: req.body ? new Uint8Array(req.body) : undefined,
+      redirect: "error",
+      signal: AbortSignal.timeout(8000),
+    });
+    if (res.ok) return "sent";
     // Abonnement résilié ou expiré côté navigateur : à supprimer
-    if (status === 404 || status === 410) return "gone";
-    console.error(`Web Push : ${status ?? ""} ${e instanceof Error ? e.message : e}`);
+    if (res.status === 404 || res.status === 410) return "gone";
+    console.error(`Web Push : HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+    return "error";
+  } catch (e) {
+    console.error(`Web Push : ${e instanceof Error ? e.message : e}`);
     return "error";
   }
 }
