@@ -246,9 +246,16 @@ await until(() => since(fcm, mark).some((m) => m.token === tok("caisse")));
 ok(since(fcm, mark).some((m) => m.token === tok("caisse") && m.title === `Table ${t2.number}: bill requested`), "demande d'addition : caisse (en anglais) et serveurs");
 
 // --- Table libérée : plus de notifications pour les clients partis ---------------------
-await call(K, `/orders/${o3.j.id}/status`, { status: "CANCELLED" }, "PATCH");
+// (bon annulé avant préparation : seule annulation permise ; la table redevient libre)
+const t3 = tables[2];
+const table3 = await db.table.findUnique({ where: { id: t3.id } });
+await call(null, `/public/table/${table3.qrToken}/push`, sub("partis"));
+const o4 = await call(W, "/orders", { tableId: t3.id, items: [{ menuItemId: simple.id, quantity: 1 }] });
+ok((await db.webPushSubscription.count({ where: { tableId: t3.id } })) === 1, "client inscrit sur une autre table");
+const cancelled = await call(K, `/orders/${o4.j.id}/status`, { status: "CANCELLED" }, "PATCH");
 await sleep(800);
-ok((await db.webPushSubscription.count({ where: { tableId: t2.id } })) === 0, "table libérée : téléphones des clients désinscrits");
+ok(cancelled.s === 200 && (await db.table.findUnique({ where: { id: t3.id } })).status === "FREE", "dernier bon annulé : table libérée");
+ok((await db.webPushSubscription.count({ where: { tableId: t3.id } })) === 0, "table libérée : téléphones des clients désinscrits");
 
 await db.$disconnect();
 fake.close();
