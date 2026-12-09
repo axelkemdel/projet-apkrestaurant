@@ -26,6 +26,6 @@ ordersRouter.patch("/:id/status", ...requireAuth("CUISINE", "SERVEUR"), async (r
     return;
   }
   const order = await updateOrderStatus(String(req.params.id), req.body, actorOf(req));
-  await broadcastOrderUpdated(order);
+  await broadcastOrderUpdated(order, req.user!.id);
   res.json(order);
 });

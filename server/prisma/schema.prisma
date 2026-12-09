@@ -35,6 +35,41 @@ enum OrderStatus {
 // Session d'un appareil : porte le jeton de rafraîchissement (cookie HttpOnly limité à
 // /api/auth). Seule son empreinte SHA-256 est stockée ; il change à chaque
 // rafraîchissement (rotation) et la réutilisation d'un ancien jeton révoque la session.
+// Téléphone / tablette Android du personnel inscrit aux notifications (Firebase Cloud
+// Messaging) : reçoit les alertes même verrouillé. Un jeton appartient au dernier compte
+// connecté sur l'appareil ; il est retiré à la déconnexion ou quand Firebase le déclare invalide.
+model PushDevice {
+  id         String   @id @default(cuid())
+  token      String   @unique
+  userId     String
+  platform   String   @default("android")
+  lang       Language @default(FR)
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// Téléphone d'un client (page QR) inscrit aux notifications du navigateur (Web Push) pour
+// les commandes de SA table. Supprimé à la libération de la table ou à expiration.
+model WebPushSubscription {
+  id        String   @id @default(cuid())
+  tableId   String
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  lang      Language @default(FR)
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+
+  table Table @relation(fields: [tableId], references: [id], onDelete: Cascade)
+
+  @@index([tableId])
+  @@index([expiresAt])
+}
+
 // Codes de secours de la double authentification : usage unique, seule l'empreinte est gardée
 model RecoveryCode {
   id        String    @id @default(cuid())
@@ -144,6 +179,7 @@ model User {
   sessions       AuthSession[]
   recoveryCodes  RecoveryCode[]
   trustedDevices TrustedDevice[]
+  pushDevices    PushDevice[]
 
   orders    Order[]
   payments  Payment[]
@@ -166,6 +202,7 @@ model Table {
   billRequestedAt DateTime?
 
   orders    Order[]
+  pushSubscriptions WebPushSubscription[]
   payments  Payment[]
   discounts Discount[]
   reviews   Review[]

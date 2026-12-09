@@ -1,4 +1,5 @@
 import { api, refreshSession } from "./api";
+import { disableStaffPush } from "./push";
 import { connectSocket, disconnectSocket } from "./socket";
 import { useAuth } from "../store/auth";
 import { useCart } from "../store/cart";
@@ -97,6 +98,8 @@ export async function lockSession() {
 }
 
 export async function logout() {
+  // Avant la fermeture de session : l'appareil cesse de recevoir les alertes de ce compte
+  await disableStaffPush();
   disconnectSocket();
   useCart.getState().resetTarget();
   useAuth.getState().clear();

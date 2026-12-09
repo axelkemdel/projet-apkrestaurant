@@ -13,6 +13,7 @@ import { parseLang, type Lang } from "./lib/i18n.js";
 import { createOrder, updateOrderStatus, type OrderWithRelations } from "./services/orders.js";
 import type { BillChange, PayResult } from "./services/checkout.js";
 import { releaseTableIfIdle } from "./services/tables.js";
+import { background, clearTableSubscriptions, pushAssistance, pushNewOrder, pushOrderStatus } from "./services/push.js";
 import { tableByToken, toPublicOrder, type AssistanceKind, type PublicOrder } from "./services/publicPortal.js";
 
 /**
@@ -161,6 +162,8 @@ export function broadcastAssistance(table: Table, kind: AssistanceKind) {
   const alert: StaffAlert = { tableId: table.id, number: table.number, kind, requestedAt };
   if (kind === "CALL") getIO().to([ROOMS.floor, ROOMS.admin]).emit("server_alert", alert);
   else getIO().to([ROOMS.floor, ROOMS.cashier, ROOMS.admin]).emit("request_bill", alert);
+  // Téléphones verrouillés (Android)
+  background(pushAssistance(table, kind));
   notifyCustomerTable(table.id, { callRequestedAt: table.callRequestedAt, billRequestedAt: table.billRequestedAt });
 }
 
@@ -222,14 +225,20 @@ export function broadcastNewOrder(order: OrderWithRelations) {
   getIO().to([ROOMS.kitchen, ROOMS.floor, ROOMS.cashier, ROOMS.admin]).emit("new_order", order);
   notifyCustomers(order);
   if (order.table) broadcastTable({ id: order.table.id, number: order.table.number, status: "OCCUPIED" });
+  background(pushNewOrder(order));
 }
 
-export async function broadcastOrderUpdated(order: OrderWithRelations) {
+/** Changement d'étape d'un bon. `actorId` : auteur du geste, qui ne reçoit pas de notification push. */
+export async function broadcastOrderUpdated(order: OrderWithRelations, actorId: string | null = null) {
   getIO().to([ROOMS.kitchen, ROOMS.floor, ROOMS.cashier, ROOMS.admin]).emit("order_updated", order);
   notifyCustomers(order);
+  background(pushOrderStatus(order, actorId));
   if (order.status === "CANCELLED" || order.status === "PAID") {
     const table = await releaseTableIfIdle(order.tableId);
-    if (table) broadcastTable(table);
+    if (table) {
+      broadcastTable(table);
+      background(clearTableSubscriptions(table.id));
+    }
   }
 }
 
@@ -252,7 +261,11 @@ export function broadcastBillChange(result: BillChange) {
     io.to([ROOMS.kitchen, ROOMS.floor, ROOMS.cashier, ROOMS.admin]).emit("order_updated", order);
     notifyCustomers(order);
   }
-  if (result.tableReleased) broadcastTable(result.tableReleased);
+  if (result.tableReleased) {
+    broadcastTable(result.tableReleased);
+    // Clients partis : plus de notifications sur leur téléphone
+    background(clearTableSubscriptions(result.tableReleased.id));
+  }
 }
 
 /** Après un encaissement : caisses, serveurs et KDS sont mis à jour ; la table libérée est diffusée à tous. */
@@ -270,7 +283,11 @@ export function broadcastPayment(result: PayResult) {
     io.to([ROOMS.kitchen, ROOMS.floor, ROOMS.cashier, ROOMS.admin]).emit("order_updated", order);
     notifyCustomers(order);
   }
-  if (result.tableReleased) broadcastTable(result.tableReleased);
+  if (result.tableReleased) {
+    broadcastTable(result.tableReleased);
+    // Clients partis : plus de notifications sur leur téléphone
+    background(clearTableSubscriptions(result.tableReleased.id));
+  }
 }
 
 function canSendOrders(user: AuthUser) {
@@ -360,7 +377,7 @@ export function initRealtime(httpServer: HttpServer): IO {
         if (!canUpdateStatus(user, status)) throw new HttpError(403, "order.actionForbidden");
         const actor: Actor = { ...user, ip: socket.data.ip };
         const order = await updateOrderStatus(orderId, { status }, actor);
-        await broadcastOrderUpdated(order);
+        await broadcastOrderUpdated(order, user.id);
         return order;
       }, socket.data.lang),
     );

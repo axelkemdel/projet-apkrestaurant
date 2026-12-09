@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sons des canaux de notification : référencés par leur nom à l'exécution (src/lib/push.ts),
+     à conserver même si la réduction des ressources est activée. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@raw/appresto_*" />

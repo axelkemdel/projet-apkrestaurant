@@ -83,6 +83,21 @@ jobs:
           cp .env.example .env
           SECRET=$(node -e "console.log(require('crypto').randomBytes(48).toString('hex'))")
           sed -i "s|^JWT_SECRET=.*|JWT_SECRET=\"$SECRET\"|" .env
+          # Notifications push contre de faux services Google (test:push) : compte de service
+          # de test (clé RSA jetable) et clés VAPID générés pour cette exécution
+          node -e '
+            const { generateKeyPairSync } = require("node:crypto");
+            const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+            const account = { type: "service_account", project_id: "appresto-test", client_email: "ci@appresto-test.iam.gserviceaccount.com",
+              private_key: privateKey.export({ type: "pkcs8", format: "pem" }), token_uri: "http://localhost:4100/token" };
+            const vapid = require("web-push").generateVAPIDKeys();
+            console.log(`FIREBASE_SERVICE_ACCOUNT="${Buffer.from(JSON.stringify(account)).toString("base64")}"`);
+            console.log("FCM_API_BASE=\"http://localhost:4100\"");
+            console.log(`VAPID_PUBLIC_KEY="${vapid.publicKey}"`);
+            console.log(`VAPID_PRIVATE_KEY="${vapid.privateKey}"`);
+            console.log("VAPID_SUBJECT=\"mailto:ci@appresto.test\"");
+            console.log("WEBPUSH_ALLOWED_HOSTS=\"localhost:4100\"");
+          ' >> .env
           npx prisma generate
           npx prisma migrate deploy
 
@@ -93,7 +108,7 @@ jobs:
         working-directory: server
         run: |
           failed=""
-          for t in auth security i18n portal hardening mfa inputs; do
+          for t in auth security i18n portal hardening mfa inputs push; do
             echo "::group::test:$t"
             npm run db:seed >/dev/null
             # node direct (pas npx) : le PID est celui de l'API, arrêtée proprement entre deux scénarios
