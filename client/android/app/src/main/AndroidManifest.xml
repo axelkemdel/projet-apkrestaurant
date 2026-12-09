@@ -47,4 +47,6 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Vibration des notifications (étapes de commande, appels de clients) -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 </manifest>

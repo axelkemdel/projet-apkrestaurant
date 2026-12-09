@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useOrderNotifications } from "../lib/useOrderNotifications";
 import { ArrowLeft, BadgePercent, ChefHat, Languages, Printer, ReceiptText as ReceiptIcon, ShoppingBag } from "lucide-react";
 import { AppHeader } from "../components/AppHeader";
 import { BillSkeleton, FloorPlanSkeleton } from "../components/Skeleton";
@@ -28,6 +29,8 @@ function readAutoPrint(): boolean {
 export function CashierView() {
   // Demandes d'addition faites depuis le QR code des tables
   useStaffAlerts({ bill: true });
+  // À emporter prêts, tables servies (addition à venir), bons annulés
+  useOrderNotifications("cashier");
   const [overview, setOverview] = useState<CheckoutOverview | null>(null);
   const [filter, setFilter] = useState<FloorFilter>("DUE");
   const [target, setTarget] = useState<CheckoutTarget | null>(null);

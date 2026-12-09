@@ -46,12 +46,14 @@ const noStore: RequestHandler = (_req, res, next) => {
 authRouter.use(noStore);
 
 // Identifiant bloqué après trop d'échecs : tracé au journal (sans révéler s'il existe)
-const limiters = createLoginLimiters((req) => {
+const limiters = createLoginLimiters(async (req) => {
   const username = loginKey(req.body?.username).slice("login:".length);
-  void prisma.user
-    .findUnique({ where: { username }, select: { id: true, name: true } })
-    .then((u) => auditEvent(req, "LOGIN_LOCKED", { targetUsername: username, ...(u && { targetUserId: u.id, targetName: u.name }) }, null))
-    .catch((e) => console.error("Audit LOGIN_LOCKED", e));
+  try {
+    const u = await prisma.user.findUnique({ where: { username }, select: { id: true, name: true } });
+    await auditEvent(req, "LOGIN_LOCKED", { targetUsername: username, ...(u && { targetUserId: u.id, targetName: u.name }) }, null);
+  } catch (e) {
+    console.error("Audit LOGIN_LOCKED", e);
+  }
 });
 
 /** Lève le blocage d'un identifiant (après réinitialisation de son PIN par le gérant). */
@@ -72,7 +74,7 @@ authRouter.post("/login", limiters.perIp, limiters.perAccount, limiters.perAccou
   const input = req.body as { username: string; pin: string };
   const result = await verifyCredentials(input);
   if (!result.ok) {
-    void auditEvent(req, "LOGIN_FAILED", { username: input.username.trim().toLowerCase().slice(0, 32), reason: result.reason, userAgent: userAgentOf(req) ?? null }, result.userId);
+    void auditEvent(req, "LOGIN_FAILED", { username: input.username.replace(/[\u0000-\u001f\u007f]/g, "").trim().toLowerCase().slice(0, 32), reason: result.reason, userAgent: userAgentOf(req) ?? null }, result.userId);
     await padResponse();
     throw new HttpError(401, "auth.invalidCredentials");
   }

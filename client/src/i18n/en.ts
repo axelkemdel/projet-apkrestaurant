@@ -271,6 +271,12 @@ export const en: Translation = {
     tapItemsPaid: "Tap the items this customer pays for",
     waitingKitchen: "Waiting for kitchen",
   },
+  errors: {
+    title: "Something went wrong",
+    text: "The address may be incorrect, or the app has just been updated. Reload the page; if the problem persists, go back home.",
+    reload: "Reload",
+    home: "Back to home",
+  },
   common: {
     qrGuest: "Guest (QR)",
     all: "All",
@@ -554,6 +560,19 @@ export const en: Translation = {
     verifyHint: "Open Google Authenticator and enter the 6-digit code shown for Appresto.",
     verifyTitle: "Verification code",
     verifying: "Verifying…",
+  },
+  notify: {
+    cancelled: "{{where}} — order #{{number}} cancelled",
+    disable: "Mute sound and vibration",
+    enable: "Turn on sound and vibration",
+    off: "Sound off",
+    on: "Sound on",
+    portalCancelled: "Order #{{number}} cancelled: please ask your waiter",
+    portalPreparing: "Order #{{number}}: the kitchen is on it",
+    portalReady: "Order #{{number}} ready: on its way to your table",
+    portalServed: "Order #{{number}} served: enjoy your meal!",
+    servedToBill: "{{where}} served (order #{{number}}): bill to prepare",
+    takeawayReady: "{{where}} — order #{{number}} ready: hand over and collect payment",
   },
   pin: {
     digits: "{{count}} digits entered",

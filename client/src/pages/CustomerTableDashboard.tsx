@@ -9,6 +9,8 @@ import { connectPublicSocket } from "../lib/publicSocket";
 import { formatNumber, formatTime } from "../lib/format";
 import { itemName, toOrderLanguage } from "../lib/localize";
 import { LanguageSwitcher } from "../components/LanguageSwitcher";
+import { NotifyToggle } from "../components/NotifyToggle";
+import { notify, signal } from "../lib/notify";
 import { CustomizeModal } from "../components/server/CustomizeModal";
 import { GuestMenu } from "../components/customer/GuestMenu";
 import { GuestCartSheet } from "../components/customer/GuestCartSheet";
@@ -102,7 +104,8 @@ export function CustomerTableDashboard() {
         toast.error(i18n.t("portal.itemRemoved", { name: itemName(line.item, currentLang()) }));
       }
     } catch (e) {
-      setFailure(e instanceof ApiError && e.status === 404 ? "invalid" : "network");
+      // 400 (jeton mal formé) ou 404 (QR code inconnu ou remplacé) : QR invalide, pas une panne réseau
+      setFailure(e instanceof ApiError && (e.status === 400 || e.status === 404) ? "invalid" : "network");
     }
   }, [token, rememberLastOrder]);
 
@@ -132,9 +135,14 @@ export function CustomerTableDashboard() {
     socket.on("order_status_changed", (order) => {
       const previous = lastStatuses.current.get(order.id);
       lastStatuses.current.set(order.id, order.status);
-      if (order.status === "READY" && previous !== "READY") {
-        toast.success(`${i18n.t("portal.orderNumber", { number: order.number })} — ${i18n.t("portal.stepsHint.READY")}`);
-        navigator.vibrate?.([120, 60, 120]);
+      // Chaque étape de SES commandes : son, vibration et message (préférences du téléphone)
+      if (previous !== order.status) {
+        const n = { number: order.number };
+        if (order.status === "PREPARING") notify("preparing", i18n.t("notify.portalPreparing", n));
+        else if (order.status === "READY") notify("ready", i18n.t("notify.portalReady", n), "success");
+        else if (order.status === "SERVED") notify("served", i18n.t("notify.portalServed", n));
+        else if (order.status === "CANCELLED") notify("cancelled", i18n.t("notify.portalCancelled", n), "error");
+        else if (order.status === "PAID") signal("paid");
       }
       setOrders((list) => {
         // Bon soldé ou annulé : il quitte la session de la table
@@ -284,6 +292,7 @@ export function CustomerTableDashboard() {
               />
             </div>
           </div>
+          <NotifyToggle />
           <LanguageSwitcher />
         </div>
         <div className="mx-auto mt-3 grid max-w-5xl grid-cols-2 gap-2 px-4">

@@ -11,15 +11,25 @@ import { daySchema } from "../lib/security.js";
  * Douala / Libreville = UTC+1…).
  */
 export const APP_TIMEZONE = process.env.APP_TIMEZONE ?? "Africa/Ouagadougou";
+// Le fuseau est écrit tel quel dans les requêtes SQL (Prisma.raw, ci-dessous) : seul un nom
+// IANA reconnu (lettres, chiffres, « / _ + - ») est accepté, jamais de guillemet ni d'espace.
+if (!/^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+){0,2}$/.test(APP_TIMEZONE)) {
+  throw new Error(`APP_TIMEZONE invalide : ${APP_TIMEZONE}`);
+}
 try {
   new Intl.DateTimeFormat("fr-FR", { timeZone: APP_TIMEZONE });
 } catch {
   throw new Error(`APP_TIMEZONE invalide : ${APP_TIMEZONE}`);
 }
 
+/** Identifiant SQL écrit en clair : uniquement des noms de colonne / d'alias fixés dans ce fichier. */
+const SQL_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
 /** Expression SQL : horodatage converti en heure locale du restaurant. */
-const local = (column: string, alias?: string) =>
-  Prisma.raw(`((${alias ? `"${alias}".` : ""}"${column}" AT TIME ZONE 'UTC') AT TIME ZONE '${APP_TIMEZONE.replace(/'/g, "")}')`);
+const local = (column: string, alias?: string) => {
+  if (!SQL_IDENTIFIER.test(column) || (alias !== undefined && !SQL_IDENTIFIER.test(alias))) throw new Error("Identifiant SQL invalide");
+  return Prisma.raw(`((${alias ? `"${alias}".` : ""}"${column}" AT TIME ZONE 'UTC') AT TIME ZONE '${APP_TIMEZONE}')`);
+};
 
 export function todayLocal(): string {
   // en-CA formate en AAAA-MM-JJ

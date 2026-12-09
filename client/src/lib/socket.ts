@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { markOwnAction } from "./notify";
 import { io, type Socket } from "socket.io-client";
 import { useAuth } from "../store/auth";
 import { currentLang } from "../i18n";
@@ -85,6 +86,8 @@ export async function emitWithAck<E extends "new_order" | "order_status">(
   payload: Parameters<ClientToServer[E]>[0],
 ): Promise<Order> {
   const s = getSocket().timeout(8000);
+  // Changement d'étape décidé sur cet écran : pas de son ni de message pour son propre geste
+  if (event === "order_status") markOwnAction((payload as { orderId: string }).orderId);
   // Le typage générique de socket.io ne sait pas corréler `event` et `payload` : on l'aide.
   const emit = s.emitWithAck as unknown as (ev: E, p: typeof payload) => Promise<AckResponse<Order>>;
   const res = await emit.call(s, event, payload);

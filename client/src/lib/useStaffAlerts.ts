@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import i18n from "../i18n";
 import { toast } from "../components/Toasts";
 import { getSocket } from "./socket";
-import { playNewOrderChime, unlockAudio } from "./sound";
+import { signal } from "./notify";
 import type { Order, StaffAlert } from "../types";
 
 /**
@@ -14,14 +14,8 @@ export function useStaffAlerts(kinds: { call?: boolean; bill?: boolean; qrOrders
   const { call = false, bill = false, qrOrders = false } = kinds;
 
   useEffect(() => {
-    // Les navigateurs n'autorisent le son qu'après une interaction avec la page
-    const unlock = () => void unlockAudio().catch(() => undefined);
-    window.addEventListener("pointerdown", unlock, { once: true });
-
-    const ring = () => {
-      playNewOrderChime();
-      navigator.vibrate?.([200, 80, 200]);
-    };
+    // Son et vibration selon les préférences de l'appareil (audio débloqué au premier toucher)
+    const ring = () => signal("alert");
     const onCall = (a: StaffAlert) => {
       toast.info(i18n.t("alerts.call", { number: a.number }));
       ring();
@@ -33,6 +27,7 @@ export function useStaffAlerts(kinds: { call?: boolean; bill?: boolean; qrOrders
     const onOrder = (o: Order) => {
       if (o.source !== "CUSTOMER" || !o.table) return;
       toast.info(i18n.t("alerts.newQrOrder", { number: o.table.number, order: o.number }));
+      signal("newOrder");
     };
 
     const s = getSocket();
@@ -40,7 +35,6 @@ export function useStaffAlerts(kinds: { call?: boolean; bill?: boolean; qrOrders
     if (bill) s.on("request_bill", onBill);
     if (qrOrders) s.on("new_order", onOrder);
     return () => {
-      window.removeEventListener("pointerdown", unlock);
       s.off("server_alert", onCall);
       s.off("request_bill", onBill);
       s.off("new_order", onOrder);

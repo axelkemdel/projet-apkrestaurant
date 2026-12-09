@@ -16,15 +16,16 @@ import { emitWithAck, getSocket } from "../lib/socket";
 import { useStaffAlerts } from "../lib/useStaffAlerts";
 import { formatPrice } from "../lib/format";
 import { cartTotal, toOrderLines, useCart } from "../store/cart";
-import { useAuth } from "../store/auth";
 import type { Category, MenuItem, Order } from "../types";
+import { useOrderNotifications } from "../lib/useOrderNotifications";
 
 export function ServerView() {
   const { t } = useTranslation();
-  const user = useAuth((s) => s.user);
   const { table, orderType, lines, selectTable, selectTakeaway, resetTarget, add, clear } = useCart();
   // Clients (QR code) : appels, demandes d'addition et commandes passées depuis la table
   useStaffAlerts({ call: true, bill: true, qrOrders: true });
+  // Bons prêts à servir, bons annulés : son, vibration et message
+  useOrderNotifications("floor");
   const hasTarget = table !== null || orderType !== "DINE_IN";
 
   const [categories, setCategories] = useState<Category[] | null>(null);
@@ -67,14 +68,10 @@ export function ServerView() {
 
   useEffect(loadTableOrders, [loadTableOrders]);
 
-  // Suivi en direct : statut des bons de la table + alerte quand une de MES commandes est prête
+  // Suivi en direct des bons de la table ouverte (les alertes « prêt » viennent de useOrderNotifications)
   useEffect(() => {
     const socket = getSocket();
     const onUpdate = (order: Order) => {
-      if (order.status === "READY" && order.server?.id === user?.id) {
-        const where = order.table ? i18n.t("common.table", { number: order.table.number }) : i18n.t("common.takeaway");
-        toast.info(i18n.t("order.readyToServe", { where, number: order.number }));
-      }
       if (table && order.table?.id === table.id) loadTableOrders();
     };
     const onNew = (order: Order) => {
@@ -86,7 +83,7 @@ export function ServerView() {
       socket.off("order_updated", onUpdate);
       socket.off("new_order", onNew);
     };
-  }, [table, user?.id, loadTableOrders]);
+  }, [table, loadTableOrders]);
 
   async function sendOrder() {
     if (lines.length === 0) return;

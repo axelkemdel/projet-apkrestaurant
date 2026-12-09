@@ -25,7 +25,9 @@ export const apiLimiter: RequestHandler = rateLimit({
 const LOGIN_WINDOW_MS = 5 * 60_000;
 
 /** Identifiant tel que saisi, normalisé : la clé existe que le compte existe ou non (aucune fuite). */
-export const loginKey = (username: unknown) => `login:${String(username ?? "").trim().toLowerCase().slice(0, 64)}`;
+export const loginKey = (username: unknown) =>
+  // eslint-disable-next-line no-control-regex
+  `login:${String(username ?? "").replace(/[\u0000-\u001f\u007f]/g, "").trim().toLowerCase().slice(0, 64)}`;
 
 /**
  * Deux compteurs d'échecs sur 5 minutes (les connexions réussies ne comptent pas) :
@@ -38,15 +40,16 @@ export const loginKey = (username: unknown) => `login:${String(username ?? "").t
  * Message identique dans tous les cas : il ne révèle pas si l'identifiant existe.
  * Le gérant lève le blocage en réinitialisant le PIN de l'employé.
  */
-export function createLoginLimiters(onAccountLocked: (req: Request) => void) {
+export function createLoginLimiters(onAccountLocked: (req: Request) => Promise<void>) {
   const perAccount = rateLimit({
     ...common,
     windowMs: LOGIN_WINDOW_MS,
     limit: env.loginMaxAttemptsAccount,
     skipSuccessfulRequests: true,
     keyGenerator: (req) => loginKey(req.body?.username),
-    handler: (req, res, _next, options) => {
-      onAccountLocked(req);
+    // Blocage écrit au journal AVANT la réponse : jamais de verrouillage sans trace
+    handler: async (req, res, _next, options) => {
+      await onAccountLocked(req);
       sendError(req, res, options.statusCode, "auth.tooManyAttempts");
     },
   });
@@ -56,8 +59,9 @@ export function createLoginLimiters(onAccountLocked: (req: Request) => void) {
     limit: env.loginMaxAttemptsAccountDaily,
     skipSuccessfulRequests: true,
     keyGenerator: (req) => `daily:${loginKey(req.body?.username)}`,
-    handler: (req, res, _next, options) => {
-      onAccountLocked(req);
+    // Blocage écrit au journal AVANT la réponse : jamais de verrouillage sans trace
+    handler: async (req, res, _next, options) => {
+      await onAccountLocked(req);
       sendError(req, res, options.statusCode, "auth.tooManyAttempts");
     },
   });

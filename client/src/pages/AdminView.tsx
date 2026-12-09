@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useOrderNotifications } from "../lib/useOrderNotifications";
 import { AnimatePresence, motion } from "framer-motion";
 import { Navigate, NavLink, useNavigate, useParams } from "react-router-dom";
 import { BarChart3, BookOpen, ChefHat, ChevronsLeft, ChevronsRight, LayoutGrid, QrCode, ScrollText, Users, UtensilsCrossed, Wallet } from "lucide-react";
@@ -49,6 +50,8 @@ export function AdminView() {
   const { t } = useTranslation();
   // L'onglet actif est porté par l'adresse : /admin/dashboard, /admin/menu, /admin/users…
   const { section } = useParams();
+  // Tableau de bord : son discret à chaque nouveau bon et encaissement, message si un bon est annulé
+  useOrderNotifications("admin");
   const navigate = useNavigate();
   const current = TABS.find((x) => x.path === section);
   const tab: TabId = current?.id ?? "stats";
