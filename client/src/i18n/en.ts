@@ -30,6 +30,15 @@ export const en: Translation = {
     requestsTitle: "Guest requests",
   },
   portal: {
+    push: {
+      title: "Notify me when it's ready",
+      text: "A notification on this phone, even when locked.",
+      enabled: "You'll be notified on this phone, even when locked.",
+      disable: "Turn off",
+      denied: "Notifications blocked: you can allow them in your browser settings.",
+      error: "Could not turn on notifications on this phone.",
+      iosHint: "On iPhone, to be notified when locked: Share → “Add to Home Screen”, then open the page from the icon.",
+    },
     add: "Add",
     alreadyCalled: "The waiter has already been notified and is on the way",
     billSent: "Bill request sent",

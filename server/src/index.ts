@@ -12,6 +12,7 @@ import { ordersRouter } from "./routes/orders.js";
 import { checkoutRouter } from "./routes/checkout.js";
 import { adminRouter } from "./routes/admin.js";
 import { publicRouter } from "./routes/public.js";
+import { notificationsRouter } from "./routes/notifications.js";
 import { UPLOADS_DIR } from "./lib/uploads.js";
 import { applySecurity } from "./lib/security.js";
 import { langOf, translate } from "./lib/i18n.js";
@@ -49,6 +50,7 @@ app.use("/api/checkout", checkoutRouter);
 app.use("/api/admin", adminRouter);
 // Portail client (QR code) : sans compte, limité à la table du jeton
 app.use("/api/public", publicRouter);
+app.use("/api/notifications", notificationsRouter);
 
 // Images des plats (noms aléatoires, contenu vérifié à l'upload). Le nom de fichier
 // est un UUID généré à chaque upload (voir lib/uploads.ts) : une même URL ne change

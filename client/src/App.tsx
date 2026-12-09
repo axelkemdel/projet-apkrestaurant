@@ -11,6 +11,7 @@ import { useAuth } from "./store/auth";
 import { LoginPage } from "./pages/LoginPage";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { HOME_BY_ROLE, ROUTE_ROLES } from "./lib/roles";
+import { enableStaffPush, onPushOpened } from "./lib/push";
 import { toast, Toaster } from "./components/Toasts";
 import { ServerNotConfigured } from "./components/ServerNotConfigured";
 import { applyOrientation, initNative, isBundledWithoutServer, redirectingToServer } from "./lib/native";
@@ -42,6 +43,17 @@ export function App() {
   // Application Android : barre d'état, clavier, et paysage imposé pour la caisse et la cuisine
   useEffect(() => void initNative(), []);
   useEffect(() => void applyOrientation(pathname), [pathname]);
+
+  // Notifications téléphone verrouillé (application Android) : inscription de l'appareil pour
+  // le compte connecté ; toucher une notification ouvre l'écran du rôle.
+  const navigate = useNavigate();
+  const userId = user?.id;
+  const role = user?.role;
+  useEffect(() => {
+    if (!userId || !role) return;
+    onPushOpened(() => navigate(HOME_BY_ROLE[role]));
+    void enableStaffPush();
+  }, [userId, role, navigate]);
 
   if (isBundledWithoutServer) return <ServerNotConfigured />;
   if (redirectingToServer) {

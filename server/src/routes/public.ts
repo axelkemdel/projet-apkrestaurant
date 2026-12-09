@@ -6,8 +6,12 @@ import {
   createReview,
   getPortal,
   requestAssistance,
+  tableByToken,
   type AssistanceKind,
 } from "../services/publicPortal.js";
+import { subscribeCustomer, unsubscribeCustomer } from "../services/push.js";
+import { vapidPublicKey } from "../lib/webpush.js";
+import { HttpError } from "../lib/errors.js";
 import { broadcastAssistance, broadcastNewOrder } from "../realtime.js";
 
 /**
@@ -25,6 +29,7 @@ const readLimit = limiter(60_000, 120, "http.tooManyRequests");
 const orderLimit = limiter(10 * 60_000, 8, "portal.tooManyOrders");
 const alertLimit = limiter(10 * 60_000, 12, "portal.tooManyRequests");
 const reviewLimit = limiter(60 * 60_000, 5, "http.tooManyRequests");
+const pushLimit = limiter(10 * 60_000, 20, "http.tooManyRequests");
 
 /** Table, carte bilingue, bons en cours de la table (rejoindre la session existante). */
 publicRouter.get("/table/:token", readLimit, async (req, res) => {
@@ -56,4 +61,27 @@ publicRouter.post("/table/:token/request-bill", alertLimit, async (req, res) => 
 
 publicRouter.post("/reviews", reviewLimit, async (req, res) => {
   res.status(201).json(await createReview(req.body));
+});
+
+// --- Notifications du navigateur (téléphone du client verrouillé) ----------------
+
+/** Clé publique VAPID : la page QR ne propose les notifications que si le serveur sait les envoyer. */
+publicRouter.get("/push/key", (_req, res) => {
+  const key = vapidPublicKey();
+  if (!key) throw new HttpError(404, "push.disabled");
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ publicKey: key });
+});
+
+/** Le client accepte d'être prévenu des étapes des commandes de sa table. */
+publicRouter.post("/table/:token/push", pushLimit, async (req, res) => {
+  const table = await tableByToken(req.params.token);
+  await subscribeCustomer(table.id, req.body);
+  res.status(204).end();
+});
+
+publicRouter.delete("/table/:token/push", pushLimit, async (req, res) => {
+  const table = await tableByToken(req.params.token);
+  await unsubscribeCustomer(table.id, req.body);
+  res.status(204).end();
 });

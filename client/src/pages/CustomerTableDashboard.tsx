@@ -10,6 +10,7 @@ import { formatNumber, formatTime } from "../lib/format";
 import { itemName, toOrderLanguage } from "../lib/localize";
 import { LanguageSwitcher } from "../components/LanguageSwitcher";
 import { NotifyToggle } from "../components/NotifyToggle";
+import { PushOptIn } from "../components/customer/PushOptIn";
 import { notify, signal } from "../lib/notify";
 import { CustomizeModal } from "../components/server/CustomizeModal";
 import { GuestMenu } from "../components/customer/GuestMenu";
@@ -400,6 +401,8 @@ export function CustomerTableDashboard() {
                 <OrderTracker orders={orders} money={money} />
               )}
             </div>
+            {/* Commande en cours : proposer d'être prévenu téléphone verrouillé */}
+            {orders.some((o) => o.status !== "SERVED") && !closed && <PushOptIn token={token} />}
             {canReview && !closed && (allServed || table.billRequestedAt) && (
               <button
                 onClick={() => setReviewOpen(true)}

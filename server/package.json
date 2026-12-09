@@ -22,7 +22,9 @@
     "test:auth": "node tests/auth.e2e.mjs",
     "test:hardening": "node tests/hardening.e2e.mjs",
     "test:mfa": "node tests/mfa.e2e.mjs",
-    "test:inputs": "node tests/inputs.e2e.mjs"
+    "test:inputs": "node tests/inputs.e2e.mjs",
+    "push:keys": "tsx scripts/push-keys.ts",
+    "test:push": "node tests/push.e2e.mjs"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
@@ -42,6 +44,7 @@
     "multer": "^2.4.0",
     "prisma": "^6.19.3",
     "socket.io": "^4.8.4",
+    "web-push": "^3.6.7",
     "zod": "^3.25.76"
   },
   "devDependencies": {
@@ -52,6 +55,7 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/multer": "^2.3.0",
     "@types/node": "^26.6.4",
+    "@types/web-push": "^3.6.4",
     "socket.io-client": "^4.8.4",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"

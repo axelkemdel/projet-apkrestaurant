@@ -29,6 +29,15 @@ export const fr = {
     requestsTitle: "Demandes des clients",
   },
   portal: {
+    push: {
+      title: "Prévenez-moi quand c'est prêt",
+      text: "Une notification sur ce téléphone, même verrouillé.",
+      enabled: "Vous serez prévenu sur ce téléphone, même verrouillé.",
+      disable: "Désactiver",
+      denied: "Notifications refusées : vous pouvez les autoriser dans les réglages du navigateur.",
+      error: "Impossible d'activer les notifications sur ce téléphone.",
+      iosHint: "Sur iPhone, pour être prévenu téléphone verrouillé : Partager → « Sur l'écran d'accueil », puis ouvrez la page depuis l'icône.",
+    },
     add: "Ajouter",
     alreadyCalled: "Le serveur a déjà été prévenu, il arrive",
     billSent: "Demande d'addition envoyée",
